@@ -45,7 +45,7 @@ jobs:
           "tag=$tag" >> $env:GITHUB_OUTPUT
 
       - name: Restore dependencies
-        run: dotnet restore .\ChronoPlay\ChronoPlay.csproj --runtime win-x64
+        run: dotnet restore .\ChronoPlay\ChronoPlay.csproj --runtime win-x64 -p:PublishReadyToRun=true
 
       - name: Publish self-contained Windows executable
         run: dotnet publish .\ChronoPlay\ChronoPlay.csproj --configuration Release -p:PublishProfile=Release-win-x64 --no-restore
