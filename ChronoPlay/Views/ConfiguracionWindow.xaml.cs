@@ -1,4 +1,5 @@
-﻿using System.Windows;
+﻿using System.Globalization;
+using System.Windows;
 using System.Windows.Controls;
 using ChronoPlay.Data;
 using ChronoPlay.Services;
@@ -22,6 +23,8 @@ public partial class ConfiguracionWindow : Window
             cmbHistorial.SelectedValue = "30 días";
         }
         chkRespaldo.IsChecked = configuracion.RespaldosAutomaticos;
+        txtPrecioControlExtra.Text = ConfiguracionService.LeerPrecioControlExtra(configuracion)
+            .ToString("0.00", CultureInfo.CurrentCulture);
     }
 
     private void Guardar_Click(
@@ -37,6 +40,28 @@ public partial class ConfiguracionWindow : Window
                 "// VALIDACIÓN",
                 "NOMBRE REQUERIDO",
                 "Escribe el nombre del negocio antes de guardar.");
+            return;
+        }
+
+        string precioTexto = txtPrecioControlExtra.Text.Trim();
+        bool precioValido = decimal.TryParse(
+                precioTexto,
+                NumberStyles.AllowDecimalPoint,
+                CultureInfo.CurrentCulture,
+                out decimal precioControlExtra)
+            || decimal.TryParse(
+                precioTexto,
+                NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture,
+                out precioControlExtra);
+        if (!precioValido || precioControlExtra < 0 || decimal.Round(precioControlExtra, 2) != precioControlExtra)
+        {
+            AppDialog.Show(
+                this,
+                AppDialogType.Warning,
+                "// VALIDACIÓN",
+                "PRECIO NO VÁLIDO",
+                "El precio por control debe ser un número mayor o igual a 0, con hasta dos decimales.");
             return;
         }
 
@@ -57,6 +82,7 @@ public partial class ConfiguracionWindow : Window
         }
 
         configuracion.RetencionHistorial = retencionHistorial;
+        configuracion.ModoCobro = precioControlExtra.ToString("0.00", CultureInfo.InvariantCulture);
         _configuracionService.Guardar(configuracion);
 
         AppDialog.Show(

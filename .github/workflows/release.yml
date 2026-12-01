@@ -48,7 +48,7 @@ jobs:
         run: dotnet restore .\ChronoPlay\ChronoPlay.csproj --runtime win-x64
 
       - name: Publish self-contained Windows executable
-        run: dotnet publish .\ChronoPlay\ChronoPlay.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true --no-restore
+        run: dotnet publish .\ChronoPlay\ChronoPlay.csproj --configuration Release -p:PublishProfile=Release-win-x64 --no-restore
 
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
@@ -70,6 +70,7 @@ jobs:
           $artifacts = Join-Path $env:GITHUB_WORKSPACE 'artifacts'
           $publish = Join-Path $env:GITHUB_WORKSPACE 'ChronoPlay\bin\Release\net10.0-windows\win-x64\publish\ChronoPlay.exe'
           Copy-Item $publish (Join-Path $artifacts "ChronoPlay-${{ steps.version.outputs.version }}-win-x64.exe")
+          Compress-Archive -LiteralPath $publish -DestinationPath (Join-Path $artifacts "ChronoPlay-v${{ steps.version.outputs.version }}-win-x64.zip") -Force
           Get-ChildItem $artifacts -File |
             Where-Object { $_.Name -notlike 'SHA256SUMS-*' } |
             Get-FileHash -Algorithm SHA256 |
@@ -100,15 +101,15 @@ jobs:
           }
 
           $assets = @(Get-ChildItem .\artifacts -File | Select-Object -ExpandProperty FullName)
-          if ($assets.Count -lt 3) {
-            throw 'The installer, portable executable, and checksum manifest were not all generated.'
+          if ($assets.Count -lt 4) {
+            throw 'The installer, portable executable, ZIP package, and checksum manifest were not all generated.'
           }
 
           if ($releaseExists) {
             $arguments = @('release', 'upload', $env:RELEASE_TAG) + $assets + @('--repo', $env:GITHUB_REPOSITORY, '--clobber')
           }
           else {
-            $arguments = @('release', 'create', $env:RELEASE_TAG) + $assets + @('--repo', $env:GITHUB_REPOSITORY, '--title', "ChronoPlay $env:RELEASE_VERSION", '--generate-notes', '--verify-tag')
+            $arguments = @('release', 'create', $env:RELEASE_TAG) + $assets + @('--repo', $env:GITHUB_REPOSITORY, '--title', "ChronoPlay $env:RELEASE_VERSION", '--notes-file', '.\CHANGELOG.md', '--verify-tag')
           }
 
           & gh @arguments

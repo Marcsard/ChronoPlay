@@ -324,6 +324,11 @@
         <Setter Property="Background" Value="{StaticResource Danger}"/>
         <Setter Property="BorderBrush" Value="{StaticResource DangerGlow}"/>
     </Style>
+    <Style x:Key="TransferButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Background" Value="#123344"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Cyan}"/>
+        <Setter Property="Foreground" Value="{StaticResource Cyan}"/>
+    </Style>
     <Style x:Key="SuccessButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="Background" Value="{StaticResource Success}"/>
         <Setter Property="BorderBrush" Value="{StaticResource SuccessGlow}"/>

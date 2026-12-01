@@ -3,13 +3,61 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Seleccionar tiempo"
         Background="{StaticResource AppBg}"
-        Height="640"
+        Height="760"
         Width="460"
         MinWidth="420"
-        MinHeight="580"
+        MinHeight="680"
         WindowStartupLocation="CenterOwner"
         ResizeMode="CanResize">
     <Window.Resources>
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="OptionCard"
+                                Background="{StaticResource PanelBg}"
+                                BorderBrush="{StaticResource BorderColor}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="8">
+                            <Grid>
+                                <ContentPresenter Margin="0,0,22,0"
+                                                  VerticalAlignment="Center"
+                                                  HorizontalAlignment="Stretch"/>
+                                <Path x:Name="SelectedIndicator"
+                                      Data="M4,10 L8,14 L16,5"
+                                      Width="14" Height="14"
+                                      Stroke="{StaticResource AccentLight}"
+                                      StrokeThickness="2"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      HorizontalAlignment="Right"
+                                      VerticalAlignment="Center"
+                                      Visibility="Collapsed"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="OptionCard" Property="Background" Value="{StaticResource CardInnerBg}"/>
+                                <Setter TargetName="OptionCard" Property="BorderBrush" Value="{StaticResource AccentLight}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="OptionCard" Property="Background" Value="{StaticResource NavActiveBg}"/>
+                                <Setter TargetName="OptionCard" Property="BorderBrush" Value="{StaticResource BorderActiveGradient}"/>
+                                <Setter TargetName="SelectedIndicator" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="OptionCard" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="RadioButton">
             <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -82,55 +130,89 @@
                                Foreground="{StaticResource MutedTextBrush}"/>
                 </StackPanel>
 
-                <Grid Grid.Row="1">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <RadioButton x:Name="rb30" Margin="0,0,0,6" Padding="12">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="{StaticResource AppIconHistoryGeometry}" Width="25" Height="25" Margin="0,0,10,0"
+                                      Fill="Transparent" Stroke="{StaticResource AccentLight}" StrokeThickness="1.8" Stretch="Uniform"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="30 minutos" FontSize="16" FontWeight="Bold"/>
+                                    <TextBlock Text="Sesión corta" Foreground="{StaticResource TextMuted}" FontSize="12"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="rb60" Margin="0,6" Padding="12">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="{StaticResource AppIconHistoryGeometry}" Width="25" Height="25" Margin="0,0,10,0"
+                                      Fill="Transparent" Stroke="{StaticResource AccentLight}" StrokeThickness="1.8" Stretch="Uniform"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="1 hora" FontSize="16" FontWeight="Bold"/>
+                                    <TextBlock Text="Sesión estándar" Foreground="{StaticResource TextMuted}" FontSize="12"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="rb120" Margin="0,6" Padding="12">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="{StaticResource AppIconHistoryGeometry}" Width="25" Height="25" Margin="0,0,10,0"
+                                      Fill="Transparent" Stroke="{StaticResource AccentLight}" StrokeThickness="1.8" Stretch="Uniform"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="2 horas" FontSize="16" FontWeight="Bold"/>
+                                    <TextBlock Text="Sesión larga" Foreground="{StaticResource TextMuted}" FontSize="12"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="rbLibre" Margin="0,6,0,0" Padding="12">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="{StaticResource AppIconHistoryGeometry}" Width="25" Height="25" Margin="0,0,10,0"
+                                      Fill="Transparent" Stroke="{StaticResource AccentLight}" StrokeThickness="1.8" Stretch="Uniform"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Tiempo libre" FontSize="16" FontWeight="Bold"/>
+                                    <TextBlock Text="Sin límite" Foreground="{StaticResource TextMuted}" FontSize="12"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </RadioButton>
 
-                    <RadioButton x:Name="rb30" Grid.Row="0" Margin="0,0,0,6" Padding="12">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Data="{StaticResource AppIconHistoryGeometry}" Width="25" Height="25" Margin="0,0,10,0"
-                                  Fill="Transparent" Stroke="{StaticResource AccentLight}" StrokeThickness="1.8" Stretch="Uniform"/>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="30 minutos" FontSize="16" FontWeight="Bold"/>
-                                <TextBlock Text="Sesión corta" Foreground="{StaticResource TextMuted}" FontSize="12"/>
-                            </StackPanel>
+                        <StackPanel Margin="0,18,0,4">
+                            <TextBlock Text="Controles extra"
+                                       FontFamily="{StaticResource OrbitronFont}"
+                                       FontSize="14"
+                                       FontWeight="Bold"/>
+                            <TextBlock Text="Opcional"
+                                       Foreground="{StaticResource TextMuted}"
+                                       FontSize="12"
+                                       Margin="0,2,0,8"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <CheckBox x:Name="cbControl1" Tag="1" Margin="0,0,4,0"
+                                          Checked="ExtraControl_Checked" Unchecked="ExtraControl_Unchecked">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <TextBlock Text="+1 control" FontSize="12" FontWeight="Bold" TextAlignment="Center"/>
+                                        <TextBlock x:Name="txtControl1Precio" Foreground="{StaticResource TextMuted}" FontSize="11" TextAlignment="Center"/>
+                                    </StackPanel>
+                                </CheckBox>
+                                <CheckBox x:Name="cbControl2" Grid.Column="1" Tag="2" Margin="2,0"
+                                          Checked="ExtraControl_Checked" Unchecked="ExtraControl_Unchecked">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <TextBlock Text="+2 controles" FontSize="12" FontWeight="Bold" TextAlignment="Center"/>
+                                        <TextBlock x:Name="txtControl2Precio" Foreground="{StaticResource TextMuted}" FontSize="11" TextAlignment="Center"/>
+                                    </StackPanel>
+                                </CheckBox>
+                                <CheckBox x:Name="cbControl3" Grid.Column="2" Tag="3" Margin="4,0,0,0"
+                                          Checked="ExtraControl_Checked" Unchecked="ExtraControl_Unchecked">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <TextBlock Text="+3 controles" FontSize="12" FontWeight="Bold" TextAlignment="Center"/>
+                                        <TextBlock x:Name="txtControl3Precio" Foreground="{StaticResource TextMuted}" FontSize="11" TextAlignment="Center"/>
+                                    </StackPanel>
+                                </CheckBox>
+                            </Grid>
                         </StackPanel>
-                    </RadioButton>
-                    <RadioButton x:Name="rb60" Grid.Row="1" Margin="0,6" Padding="12">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Data="{StaticResource AppIconHistoryGeometry}" Width="25" Height="25" Margin="0,0,10,0"
-                                  Fill="Transparent" Stroke="{StaticResource AccentLight}" StrokeThickness="1.8" Stretch="Uniform"/>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="1 hora" FontSize="16" FontWeight="Bold"/>
-                                <TextBlock Text="Sesión estándar" Foreground="{StaticResource TextMuted}" FontSize="12"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </RadioButton>
-                    <RadioButton x:Name="rb120" Grid.Row="2" Margin="0,6" Padding="12">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Data="{StaticResource AppIconHistoryGeometry}" Width="25" Height="25" Margin="0,0,10,0"
-                                  Fill="Transparent" Stroke="{StaticResource AccentLight}" StrokeThickness="1.8" Stretch="Uniform"/>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="2 horas" FontSize="16" FontWeight="Bold"/>
-                                <TextBlock Text="Sesión larga" Foreground="{StaticResource TextMuted}" FontSize="12"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </RadioButton>
-                    <RadioButton x:Name="rbLibre" Grid.Row="3" Margin="0,6,0,0" Padding="12">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Data="{StaticResource AppIconHistoryGeometry}" Width="25" Height="25" Margin="0,0,10,0"
-                                  Fill="Transparent" Stroke="{StaticResource AccentLight}" StrokeThickness="1.8" Stretch="Uniform"/>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Tiempo libre" FontSize="16" FontWeight="Bold"/>
-                                <TextBlock Text="Sin límite" Foreground="{StaticResource TextMuted}" FontSize="12"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </RadioButton>
-                </Grid>
+                    </StackPanel>
+                </ScrollViewer>
 
                 <Button Grid.Row="2"
                         Content="Continuar"

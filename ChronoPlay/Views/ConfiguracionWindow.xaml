@@ -37,6 +37,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <!-- Encabezado -->
@@ -162,7 +163,7 @@
 
             <!-- Sistema -->
 
-            <Border Grid.Row="3"
+            <Border Grid.Row="4"
                     Background="{StaticResource PanelBg}"
                     BorderBrush="{StaticResource BorderGradient}"
                     BorderThickness="1"
@@ -226,6 +227,42 @@
 
                 </StackPanel>
 
+            </Border>
+
+            <Border Grid.Row="3"
+                    Background="{StaticResource PanelBg}"
+                    BorderBrush="{StaticResource BorderGradient}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="20"
+                    Margin="0,15,0,0">
+
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,15">
+                        <ContentControl Content="{StaticResource AppIconStoreGeometry}"
+                                        Style="{StaticResource AppIconBadgeStyle}"
+                                        Width="38" Height="38"
+                                        Margin="0,0,10,0"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Controles extra"
+                                       FontFamily="{StaticResource OrbitronFont}"
+                                       FontSize="18"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource TextPrimary}"/>
+                            <TextBlock Text="Cargo fijo por sesión"
+                                       Foreground="{StaticResource TextMuted}"
+                                       Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <TextBlock Text="Precio por control extra"
+                               Foreground="{StaticResource TextNav}"/>
+                    <TextBox x:Name="txtPrecioControlExtra"
+                             Height="40"
+                             MaxLength="12"
+                             Margin="0,5,0,0"
+                             ToolTip="Usa un valor mayor o igual a 0 con hasta dos decimales."/>
+                </StackPanel>
             </Border>
 
         </Grid>

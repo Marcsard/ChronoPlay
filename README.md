@@ -1,6 +1,6 @@
 # ChronoPlay
 
-**ChronoPlay 1.0.0** es una aplicación de escritorio para administrar la operación diaria de un centro de entretenimiento con consolas.
+**ChronoPlay 1.1.0** es una aplicación de escritorio para administrar la operación diaria de un centro de entretenimiento con consolas.
 
 ## Funciones
 
@@ -8,7 +8,7 @@
 - Inicio de sesión y administración de usuarios.
 - Inventario de productos, proveedores, compras y ventas.
 - Registro de movimientos de caja, gastos y cortes diarios.
-- Historial de actividad y reportes mensuales.
+- Historial de actividad y reportes diarios y mensuales.
 - Base de datos local SQLite en la versión publicada.
 
 ## Requisitos
@@ -19,7 +19,7 @@
 
 ## Descargar e instalar
 
-Descarga el instalador minimalista para Windows x64 desde [Releases](https://github.com/KrizMet66/ChronoPlay/releases/latest). La instalación es por usuario y no requiere privilegios de administrador ni instalar .NET. También se publica el ejecutable portátil independiente y los hashes SHA-256.
+Descarga el instalador minimalista, el paquete portátil ZIP para Windows x64 y sus sumas SHA-256 desde [Releases](https://github.com/KrizMet66/ChronoPlay/releases/latest). La instalación es por usuario y no requiere privilegios de administrador ni instalar .NET.
 
 El instalador crea un acceso directo en el menú Inicio; el acceso directo del escritorio es opcional. Al desinstalar se quita la aplicación, pero se conservan los datos del usuario.
 
@@ -35,9 +35,23 @@ Esta ruta pertenece al usuario de Windows que inicia ChronoPlay. Para abrir una 
 
 Los registros no se guardan junto al ejecutable ni se eliminan al desinstalar. Antes de reemplazar una instalación, cierra ChronoPlay y conserva una copia de `ChronoPlay.db` y de la carpeta `%LOCALAPPDATA%\ChronoPlay`.
 
+Al iniciar, la versión publicada comprueba `PRAGMA user_version` en modo de solo lectura antes de abrir o inicializar la base. Si la base es de una versión más nueva, muestra un aviso y cierra sin modificarla. Para versiones compatibles, aplica en orden las migraciones SQLite pendientes. La migración 1 agrega de forma idempotente tablas/columnas históricas que falten y crea índices de fecha; solo realiza cambios aditivos. Antes de migrar una base existente, obtiene un respaldo consistente mediante la API de backup de SQLite (también si la base usa WAL), lo vuelve a abrir, verifica `integrity_check` y contrasta las filas de las tablas principales. Conserva los cinco respaldos más recientes y ofrece restaurarlo si falla la migración. Los resultados y conteos verificados se registran en `%LOCALAPPDATA%\ChronoPlay\Logs\migrations.log`. Las futuras migraciones deben añadirse con el siguiente número, dentro de una transacción, sin borrar ni renombrar datos.
+
+El límite de 30 días se aplica únicamente a lo que muestra la ventana Historial. Las sesiones y movimientos financieros no se eliminan automáticamente y permanecen disponibles para reportes diarios/mensuales y cortes de caja.
+
 En el primer inicio de una instalación sin base de datos se crea la base local y se solicita crear la cuenta administradora inicial. No se configura una contraseña predeterminada.
 
 > La configuración de desarrollo (`Debug`) usa SQL Server LocalDB. La publicación (`Release`) usa SQLite. No se asume que los datos de LocalDB se migran automáticamente a SQLite.
+
+## Verificación automática
+
+Desde la raíz del repositorio, ejecuta las verificaciones aisladas con:
+
+```powershell
+dotnet run --project .\tests\ChronoPlay.Verification\ChronoPlay.Verification.csproj
+```
+
+Usa bases temporales que se eliminan al terminar; no abre la base del usuario. Comprueba totales diarios contra ventas y corte de caja, día vacío, datos de más de 30 días, resultado mensual, respaldo WAL e integridad/conteos, idempotencia de migraciones, rechazo de una versión futura y comportamiento de reloj/diálogos de finalización ante ticks retrasados y expiraciones simultáneas.
 
 ## Compilar
 
@@ -51,7 +65,7 @@ dotnet build .\ChronoPlay\ChronoPlay.csproj --configuration Release
 Para publicar un ejecutable autónomo de Windows x64 con el icono de ChronoPlay:
 
 ```powershell
-dotnet publish .\ChronoPlay\ChronoPlay.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+dotnet publish .\ChronoPlay\ChronoPlay.csproj --configuration Release -p:PublishProfile=Release-win-x64
 ```
 
 El archivo generado queda en:
@@ -63,10 +77,10 @@ ChronoPlay\bin\Release\net10.0-windows\win-x64\publish\ChronoPlay.exe
 Para crear localmente el instalador (requiere [Inno Setup 6](https://jrsoftware.org/isinfo.php)):
 
 ```powershell
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.0 .\installer\ChronoPlay.iss
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.1.0 .\installer\ChronoPlay.iss
 ```
 
-El instalador se genera en `artifacts\ChronoPlay-Setup-1.0.0-win-x64.exe`. El paquete se crea con [Inno Setup](https://jrsoftware.org/isinfo.php).
+El instalador se genera en `artifacts\ChronoPlay-Setup-1.1.0-win-x64.exe`. El paquete se crea con [Inno Setup](https://jrsoftware.org/isinfo.php).
 
 ## Publicar una actualización
 
@@ -74,14 +88,14 @@ La rama `main` es la rama estable. Para cada versión:
 
 1. Actualiza `Version`, `AssemblyVersion`, `FileVersion` e `InformationalVersion` en `ChronoPlay/ChronoPlay.csproj`.
 2. Integra los cambios y envíalos a `main`.
-3. Crea y sube una etiqueta que coincida exactamente con la versión, por ejemplo `v1.0.1`:
+3. Crea y sube una etiqueta que coincida exactamente con la versión, por ejemplo `v1.1.1`:
 
    ```powershell
-   git tag -a v1.0.1 -m "ChronoPlay 1.0.1"
-   git push origin v1.0.1
+   git tag -a v1.1.1 -m "ChronoPlay 1.1.1"
+   git push origin v1.1.1
    ```
 
-GitHub Actions compila el ejecutable autónomo, lo empaqueta en el instalador y publica el instalador, el ejecutable portátil y sus sumas SHA-256 en GitHub Releases. El flujo valida que la etiqueta y la versión del proyecto coincidan.
+GitHub Actions compila con el perfil `Release-win-x64`, crea el instalador y el paquete `ChronoPlay-v<versión>-win-x64.zip`, y publica ambos, el ejecutable portátil y el manifiesto SHA-256 en GitHub Releases. El instalador solo actualiza el ejecutable en la carpeta de programas del usuario; la base permanece en `%LOCALAPPDATA%`. El flujo valida que la etiqueta y la versión del proyecto coincidan.
 
 ## Estructura
 

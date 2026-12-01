@@ -28,7 +28,7 @@ public class SesionService
         db.SaveChanges();
     }
 
-    public void RegistrarSesionConIngreso(Sesion sesion)
+    public void RegistrarSesionConIngreso(Sesion sesion, string? detalle = null)
     {
         using ChronoPlayDbContext db = new();
         using var transaction = db.Database.BeginTransaction();
@@ -38,7 +38,7 @@ public class SesionService
         {
             Fecha = sesion.Fin,
             Tipo = "CONSOLA",
-            Concepto = sesion.Consola,
+            Concepto = detalle ?? sesion.Consola,
             Monto = sesion.Total,
             Naturaleza = "INGRESO"
         });
@@ -63,27 +63,5 @@ public class SesionService
             db.SaveChanges();
         }
     }
-    public void LimpiarRegistrosAntiguos(
-      int dias)
-
-    {
-        using ChronoPlayDbContext db = new();
-
-        DateTime fechaLimite =
-            DateTime.Now.AddDays(-dias);
-
-        var sesiones =
-            db.Sesiones
-              .Where(x => x.Fin < fechaLimite)
-              .ToList();
-
-        if (sesiones.Any())
-        {
-            db.Sesiones.RemoveRange(sesiones);
-
-            db.SaveChanges();
-        }
-    }
-
 
 }

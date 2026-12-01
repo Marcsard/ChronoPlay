@@ -32,6 +32,13 @@ bld/
 [Oo]ut/
 [Ll]og/
 [Ll]ogs/
+**/[Ll]ogs/
+**/[Bb]ackups/
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+*.backup
 
 # Visual Studio 2015/2017 cache/options directory
 .vs/

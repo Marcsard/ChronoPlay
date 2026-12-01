@@ -16,6 +16,10 @@ public sealed class HistorialService
             .Where(sesion => sesion.Fin >= desde)
             .ToList();
 
+        List<MovimientoCaja> movimientosConsola = db.MovimientosCaja
+            .AsNoTracking()
+            .Where(movimiento => movimiento.Fecha >= desde && movimiento.Tipo == "CONSOLA")
+            .ToList();
         List<MovimientoCaja> movimientos = db.MovimientosCaja
             .AsNoTracking()
             .Where(movimiento => movimiento.Fecha >= desde && movimiento.Tipo != "CONSOLA")
@@ -31,7 +35,11 @@ public sealed class HistorialService
             {
                 Id = $"SES-{sesion.Id}",
                 Tipo = "SESIÓN DE CONSOLA",
-                Detalle = sesion.Consola,
+                Detalle = movimientosConsola.FirstOrDefault(movimiento =>
+                    movimiento.Fecha == sesion.Fin &&
+                    movimiento.Monto == sesion.Total &&
+                    (movimiento.Concepto == sesion.Consola || movimiento.Concepto.StartsWith($"{sesion.Consola} · ")))
+                    ?.Concepto ?? sesion.Consola,
                 Fecha = sesion.Fin.ToString("dd/MM/yyyy HH:mm"),
                 Inicio = sesion.Inicio.ToString("dd/MM/yyyy HH:mm"),
                 Fin = sesion.Fin.ToString("dd/MM/yyyy HH:mm"),

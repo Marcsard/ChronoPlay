@@ -12,4 +12,12 @@ public static class StartupLog
         string entry = $"[{DateTimeOffset.Now:O}]{Environment.NewLine}{exception}{Environment.NewLine}{Environment.NewLine}";
         File.AppendAllText(filePath, entry);
     }
+
+    public static void WriteMigration(int version, string name, string result)
+    {
+        AppDataPaths.EnsureDirectories();
+        string filePath = Path.Combine(AppDataPaths.LogsDirectory, "migrations.log");
+        string entry = $"[{DateTimeOffset.Now:O}] v{version} {name}: {result}{Environment.NewLine}";
+        File.AppendAllText(filePath, entry);
+    }
 }

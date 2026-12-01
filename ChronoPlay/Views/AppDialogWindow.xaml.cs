@@ -8,9 +8,12 @@ namespace ChronoPlay.Views;
 
 public partial class AppDialogWindow : Window
 {
-    internal AppDialogWindow(AppDialogModel model, Window? owner)
+    private readonly bool _isModal;
+
+    internal AppDialogWindow(AppDialogModel model, Window? owner, bool isModal)
     {
         InitializeComponent();
+        _isModal = isModal;
         DataContext = model;
 
         if (owner is not null)
@@ -36,12 +39,26 @@ public partial class AppDialogWindow : Window
 
     private void Aceptar_Click(object sender, RoutedEventArgs e)
     {
-        DialogResult = true;
+        if (_isModal)
+        {
+            DialogResult = true;
+        }
+        else
+        {
+            Close();
+        }
     }
 
     private void Cancelar_Click(object sender, RoutedEventArgs e)
     {
-        DialogResult = false;
+        if (_isModal)
+        {
+            DialogResult = false;
+        }
+        else
+        {
+            Close();
+        }
     }
 }
 
@@ -85,9 +102,38 @@ public static class AppDialog
             message,
             buttonText,
             null,
-            false);
+            false,
+            true);
 
-        return new AppDialogWindow(model, owner).ShowDialog() == true;
+        return new AppDialogWindow(model, owner, isModal: true).ShowDialog() == true;
+    }
+
+    public static Window ShowNonModal(
+        Window? owner,
+        AppDialogType type,
+        string header,
+        string title,
+        IEnumerable<(string Label, string Value)>? rows = null,
+        string? totalLabel = null,
+        string? totalValue = null,
+        string? message = null,
+        string buttonText = "Aceptar")
+    {
+        AppDialogModel model = CreateModel(
+            type,
+            header,
+            title,
+            rows,
+            totalLabel,
+            totalValue,
+            message,
+            buttonText,
+            null,
+            false,
+            false);
+        AppDialogWindow window = new(model, owner, isModal: false);
+        window.Show();
+        return window;
     }
 
     public static bool Confirm(
@@ -108,9 +154,10 @@ public static class AppDialog
             message,
             confirmText,
             cancelText,
+            true,
             true);
 
-        return new AppDialogWindow(model, owner).ShowDialog() == true;
+        return new AppDialogWindow(model, owner, isModal: true).ShowDialog() == true;
     }
 
     private static AppDialogModel CreateModel(
@@ -123,7 +170,8 @@ public static class AppDialog
         string? message,
         string buttonText,
         string? cancelText,
-        bool isConfirmation)
+        bool isConfirmation,
+        bool isModal)
     {
         (string geometry, string brushKey) = type switch
         {
@@ -154,7 +202,8 @@ public static class AppDialog
             ButtonText = buttonText,
             CancelText = cancelText ?? string.Empty,
             CancelVisibility = isConfirmation ? Visibility.Visible : Visibility.Collapsed,
-            IsSingleButton = !isConfirmation
+            IsSingleButton = !isConfirmation,
+            IsCancelEnabled = isModal && !isConfirmation
         };
 
         return model;
@@ -177,6 +226,7 @@ public sealed class AppDialogModel
     public string CancelText { get; init; } = string.Empty;
     public Visibility CancelVisibility { get; init; }
     public bool IsSingleButton { get; init; }
+    public bool IsCancelEnabled { get; init; }
 }
 
 public sealed record AppDialogRow(string Label, string Value);

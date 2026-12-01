@@ -24,6 +24,9 @@ public partial class DashboardWindow : Window
     private List<Consola> _consolas = new();
     private List<Sesion> _sesiones = new();
     private readonly HashSet<int> _sesionesConErrorAlFinalizar = new();
+    private readonly Dictionary<int, SessionChargeState> _sessionCharges = new();
+    private readonly Queue<Sesion> _resumenesSesionesPendientes = new();
+    private bool _resumenSesionActivo;
 
     private DispatcherTimer _timer = new();
 
@@ -221,7 +224,7 @@ public partial class DashboardWindow : Window
         contenido.Children.Add(estado);
 
         TimeSpan tiempoMostrado = consola.TiempoJugado;
-        if (consola.Ocupada && !consola.TiempoLibre)
+        if (consola.Ocupada && _sessionCharges.GetValueOrDefault(consola.Id)?.TieneTransferencias != true && !consola.TiempoLibre)
         {
             tiempoMostrado = consola.TiempoObjetivo - consola.TiempoJugado;
             if (tiempoMostrado < TimeSpan.Zero)
@@ -253,7 +256,9 @@ public partial class DashboardWindow : Window
             Progress = progreso
         });
 
-        decimal acumulado = Math.Round((decimal)consola.TiempoJugado.TotalHours * consola.PrecioHora, 2);
+        SessionChargeState? chargeState = _sessionCharges.GetValueOrDefault(consola.Id);
+        decimal acumulado = chargeState?.CalcularTotal(consola.TiempoJugado, consola.PrecioHora)
+            ?? CalcularMonto(consola.TiempoJugado, consola.PrecioHora);
         Grid tarifa = new();
         tarifa.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         tarifa.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -277,20 +282,185 @@ public partial class DashboardWindow : Window
         tarifa.Children.Add(total);
         contenido.Children.Add(tarifa);
 
-        Button btn = new()
+        if (chargeState?.DebeMostrarDesglose == true)
         {
-            Content = enUso ? "DETENER Y COBRAR" : "INICIAR",
-            Height = 40,
-            Margin = new Thickness(0, 16, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Tag = consola,
-            Style = (Style)FindResource(enUso ? "StopButtonStyle" : "PrimaryButtonStyle")
-        };
-        btn.Click += BtnConsola_Click;
-        contenido.Children.Add(btn);
+            contenido.Children.Add(new TextBlock
+            {
+                Text = chargeState.ObtenerDesglose(consola.Nombre, consola.TiempoJugado, consola.PrecioHora),
+                Foreground = (Brush)FindResource("Cyan"),
+                FontFamily = (FontFamily)FindResource("ShareTechMonoFont"),
+                FontSize = 9,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 5, 0, 0),
+                Tag = $"transferBreakdown_{consola.Id}"
+            });
+        }
+
+        if (enUso)
+        {
+            Grid buttons = new()
+            {
+                Margin = new Thickness(0, 16, 0, 0)
+            };
+            buttons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            buttons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            Button transferButton = new()
+            {
+                Content = "TRANSFERIR",
+                Height = 40,
+                FontSize = 11,
+                Padding = new Thickness(5, 8, 5, 8),
+                Margin = new Thickness(0, 0, 4, 0),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Tag = consola,
+                Style = (Style)FindResource("TransferButtonStyle")
+            };
+            transferButton.Click += BtnTransferir_Click;
+            buttons.Children.Add(transferButton);
+
+            Button stopButton = new()
+            {
+                Content = "DETENER Y COBRAR",
+                Height = 40,
+                FontSize = 11,
+                Padding = new Thickness(5, 8, 5, 8),
+                Margin = new Thickness(4, 0, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Tag = consola,
+                Style = (Style)FindResource("StopButtonStyle")
+            };
+            Grid.SetColumn(stopButton, 1);
+            stopButton.Click += BtnConsola_Click;
+            buttons.Children.Add(stopButton);
+            contenido.Children.Add(buttons);
+        }
+        else
+        {
+            Button startButton = new()
+            {
+                Content = "INICIAR",
+                Height = 40,
+                Margin = new Thickness(0, 16, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Tag = consola,
+                Style = (Style)FindResource("PrimaryButtonStyle")
+            };
+            startButton.Click += BtnConsola_Click;
+            contenido.Children.Add(startButton);
+        }
 
         tarjeta.Child = contenido;
         PanelConsolas.Children.Add(tarjeta);
+    }
+
+    private void BtnTransferir_Click(object sender, RoutedEventArgs e)
+    {
+        Consola origen = (Consola)((Button)sender).Tag;
+        if (!origen.Ocupada || _sesionesConErrorAlFinalizar.Contains(origen.Id))
+        {
+            AppDialog.Show(
+                this,
+                AppDialogType.Warning,
+                "// TRANSFERENCIA",
+                "SESIÓN NO DISPONIBLE",
+                "Solo se puede transferir una sesión activa que no esté pendiente de cobro.");
+            return;
+        }
+
+        List<Consola> destinos = _consolas
+            .Where(consola => consola.Activa && !consola.Ocupada && consola.Id != origen.Id)
+            .ToList();
+        if (destinos.Count == 0)
+        {
+            AppDialog.Show(
+                this,
+                AppDialogType.Information,
+                "// TRANSFERENCIA",
+                "NO HAY ESTACIONES LIBRES",
+                "Libera otra estación para transferir esta sesión.");
+            return;
+        }
+
+        SessionChargeState chargeState = _sessionCharges.GetValueOrDefault(origen.Id)
+            ?? new SessionChargeState(
+                origen.HoraInicio,
+                0,
+                _configuracionService.ObtenerPrecioControlExtra());
+        TransferirSesionWindow dialog = new(
+            origen,
+            destinos,
+            chargeState.PrecioControlExtra,
+            chargeState.ControlesExtraSeleccionados)
+        {
+            Owner = this
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        if (!origen.Ocupada || _sesionesConErrorAlFinalizar.Contains(origen.Id))
+        {
+            AppDialog.Show(
+                this,
+                AppDialogType.Warning,
+                "// TRANSFERENCIA",
+                "SESIÓN YA FINALIZADA",
+                "La sesión de origen terminó mientras el diálogo estaba abierto y no se transfirió.");
+            CargarConsolas();
+            return;
+        }
+
+        origen.TiempoJugado = SessionClock.ElapsedSince(chargeState.InicioSesion, DateTime.Now);
+        Consola? destino = dialog.ConsolaDestino;
+        if (destino is null || !destinos.Contains(destino) || destino.Ocupada || destino.Id == origen.Id)
+        {
+            AppDialog.Show(
+                this,
+                AppDialogType.Warning,
+                "// TRANSFERENCIA",
+                "DESTINO NO DISPONIBLE",
+                "La estación seleccionada ya no está libre. Elige otra estación.");
+            return;
+        }
+
+        bool tiempoLibre = dialog.TiempoLibre || (dialog.ConservarTiempo && origen.TiempoLibre);
+        TimeSpan tiempoObjetivo = tiempoLibre
+            ? TimeSpan.Zero
+            : dialog.ConservarTiempo
+                ? origen.TiempoObjetivo
+                : dialog.TiempoSeleccionado;
+        if (!tiempoLibre && tiempoObjetivo <= origen.TiempoJugado)
+        {
+            AppDialog.Show(
+                this,
+                AppDialogType.Warning,
+                "// DURACIÓN NO VÁLIDA",
+                "EL TIEMPO YA SE CUMPLIÓ",
+                "El tiempo seleccionado debe ser mayor al tiempo ya jugado. La estación no se transfirió.");
+            return;
+        }
+
+        chargeState.CerrarTramo(origen.Nombre, origen.TiempoJugado, origen.PrecioHora);
+        chargeState.ActualizarControlesExtra(dialog.ControlesExtraSeleccionados);
+        _sessionCharges.Remove(origen.Id);
+
+        origen.Ocupada = false;
+        origen.HoraInicio = DateTime.MinValue;
+        origen.TiempoJugado = TimeSpan.Zero;
+        origen.TiempoObjetivo = TimeSpan.Zero;
+        origen.TiempoLibre = false;
+
+        destino.Ocupada = true;
+        destino.HoraInicio = chargeState.InicioSesion;
+        destino.TiempoJugado = chargeState.TiempoAcumulado;
+        destino.TiempoObjetivo = tiempoObjetivo;
+        destino.TiempoLibre = tiempoLibre;
+        _sessionCharges[destino.Id] = chargeState;
+
+        CargarConsolas();
+        ActualizarDashboard();
     }
 
     private void BtnConsola_Click(
@@ -304,7 +474,11 @@ public partial class DashboardWindow : Window
 
         if (!consola.Ocupada)
         {
-            SeleccionarTiempoWindow ventana = new();
+            decimal precioControlExtra = _configuracionService.ObtenerPrecioControlExtra();
+            SeleccionarTiempoWindow ventana = new(precioControlExtra)
+            {
+                Owner = this
+            };
 
             if (ventana.ShowDialog() != true)
                 return;
@@ -322,6 +496,10 @@ public partial class DashboardWindow : Window
 
             consola.TiempoObjetivo =
                 ventana.TiempoSeleccionado;
+            _sessionCharges[consola.Id] = new SessionChargeState(
+                consola.HoraInicio,
+                ventana.ControlesExtraSeleccionados,
+                precioControlExtra);
         }
         else
         {
@@ -332,22 +510,22 @@ public partial class DashboardWindow : Window
             }
             catch (DbUpdateException ex)
             {
-                MostrarErrorAlFinalizarSesion(ex.GetBaseException().Message);
+                ProgramarErrorAlFinalizarSesion(ex.GetBaseException().Message);
                 return;
             }
             catch (System.Data.Common.DbException ex)
             {
-                MostrarErrorAlFinalizarSesion(ex.Message);
+                ProgramarErrorAlFinalizarSesion(ex.Message);
                 return;
             }
             catch (InvalidOperationException ex)
             {
-                MostrarErrorAlFinalizarSesion(ex.Message);
+                ProgramarErrorAlFinalizarSesion(ex.Message);
                 return;
             }
 
             ActualizarDashboard();
-            MostrarResumenSesion(sesion);
+            EncolarResumenSesion(sesion);
             CargarConsolas();
             return;
         }
@@ -358,63 +536,52 @@ public partial class DashboardWindow : Window
        object? sender,
        EventArgs e)
     {
-        foreach (var consola in _consolas)
+        DateTime ahora = DateTime.Now;
+        foreach (Consola consola in _consolas)
         {
-            if (_sesionesConErrorAlFinalizar.Contains(consola.Id))
+            if (!consola.Ocupada || _sesionesConErrorAlFinalizar.Contains(consola.Id))
             {
                 continue;
             }
 
-            if (consola.Ocupada)
+            SessionChargeState? chargeState = _sessionCharges.GetValueOrDefault(consola.Id);
+            DateTime inicioSesion = chargeState?.InicioSesion ?? consola.HoraInicio;
+            consola.TiempoJugado = SessionClock.ElapsedSince(inicioSesion, ahora);
+
+            if (SessionClock.ShouldFinish(consola.TiempoLibre, consola.TiempoJugado, consola.TiempoObjetivo))
             {
-                if (consola.TiempoLibre)
+                consola.TiempoJugado = consola.TiempoObjetivo;
+                if (_configuracionService.Obtener().SonidoAlarma)
                 {
-                    consola.TiempoJugado =
-                        consola.TiempoJugado.Add(
-                            TimeSpan.FromSeconds(1));
+                    System.Media.SystemSounds.Exclamation.Play();
                 }
-                else
+
+                Sesion sesion;
+                try
                 {
-                    consola.TiempoJugado =
-                        consola.TiempoJugado.Add(
-                            TimeSpan.FromSeconds(1));
-
-                    if (consola.TiempoJugado >= consola.TiempoObjetivo &&
-                        !_sesionesConErrorAlFinalizar.Contains(consola.Id))
-                    {
-                        if (_configuracionService.Obtener().SonidoAlarma)
-                        {
-                            System.Media.SystemSounds.Exclamation.Play();
-                        }
-
-                        Sesion sesion;
-                        try
-                        {
-                            sesion = FinalizarSesion(consola);
-                        }
-                        catch (DbUpdateException ex)
-                        {
-                            _sesionesConErrorAlFinalizar.Add(consola.Id);
-                            MostrarErrorAlFinalizarSesion(ex.GetBaseException().Message);
-                            continue;
-                        }
-                        catch (System.Data.Common.DbException ex)
-                        {
-                            _sesionesConErrorAlFinalizar.Add(consola.Id);
-                            MostrarErrorAlFinalizarSesion(ex.Message);
-                            continue;
-                        }
-                        catch (InvalidOperationException ex)
-                        {
-                            _sesionesConErrorAlFinalizar.Add(consola.Id);
-                            MostrarErrorAlFinalizarSesion(ex.Message);
-                            continue;
-                        }
-
-                        ActualizarDashboard();
-                        MostrarResumenSesion(sesion);
-                    }
+                    sesion = FinalizarSesion(consola, consola.TiempoObjetivo);
                 }
+                catch (DbUpdateException ex)
+                {
+                    _sesionesConErrorAlFinalizar.Add(consola.Id);
+                    ProgramarErrorAlFinalizarSesion(ex.GetBaseException().Message);
+                    continue;
+                }
+                catch (System.Data.Common.DbException ex)
+                {
+                    _sesionesConErrorAlFinalizar.Add(consola.Id);
+                    ProgramarErrorAlFinalizarSesion(ex.Message);
+                    continue;
+                }
+                catch (InvalidOperationException ex)
+                {
+                    _sesionesConErrorAlFinalizar.Add(consola.Id);
+                    ProgramarErrorAlFinalizarSesion(ex.Message);
+                    continue;
+                }
+
+                ActualizarDashboard();
+                EncolarResumenSesion(sesion);
             }
         }
 
@@ -422,29 +589,40 @@ public partial class DashboardWindow : Window
         CargarConsolas();
     }
 
-    private Sesion FinalizarSesion(Consola consola)
+    private Sesion FinalizarSesion(Consola consola, TimeSpan? tiempoFinalizado = null)
     {
-        TimeSpan jugado = consola.TiempoJugado;
         DateTime fin = DateTime.Now;
-        decimal total = Math.Round(
-            (decimal)jugado.TotalHours * consola.PrecioHora,
-            2);
+        SessionChargeState? chargeState = _sessionCharges.GetValueOrDefault(consola.Id);
+        DateTime inicioSesion = chargeState?.InicioSesion ?? consola.HoraInicio;
+        TimeSpan transcurrido = SessionClock.ElapsedSince(inicioSesion, fin);
+        TimeSpan jugado = tiempoFinalizado ??
+            (SessionClock.ShouldFinish(consola.TiempoLibre, transcurrido, consola.TiempoObjetivo)
+                ? consola.TiempoObjetivo
+                : transcurrido);
+        decimal total = chargeState?.CalcularTotal(jugado, consola.PrecioHora)
+            ?? CalcularMonto(jugado, consola.PrecioHora);
+        string detalle = chargeState is { ControlesExtraSeleccionados: > 0 }
+            ? $"{consola.Nombre} · {chargeState.ControlesExtraSeleccionados} control{(chargeState.ControlesExtraSeleccionados == 1 ? string.Empty : "es")} extra"
+            : consola.Nombre;
 
         Sesion sesion = new()
         {
             Consola = consola.Nombre,
-            Inicio = consola.HoraInicio,
+            Inicio = inicioSesion,
             Fin = fin,
             TiempoJugado = jugado,
             Total = total
         };
 
         SesionService sesionService = new();
-        sesionService.LimpiarRegistrosAntiguos(30);
-        sesionService.RegistrarSesionConIngreso(sesion);
+        sesionService.RegistrarSesionConIngreso(sesion, detalle);
 
         consola.Ocupada = false;
+        consola.HoraInicio = DateTime.MinValue;
         consola.TiempoJugado = TimeSpan.Zero;
+        consola.TiempoObjetivo = TimeSpan.Zero;
+        consola.TiempoLibre = false;
+        _sessionCharges.Remove(consola.Id);
         _sesionesConErrorAlFinalizar.Remove(consola.Id);
         _sesiones.RemoveAll(item => item.Fin < DateTime.Now.AddDays(-30));
         _sesiones.Insert(0, sesion);
@@ -453,9 +631,28 @@ public partial class DashboardWindow : Window
         return sesion;
     }
 
-    private void MostrarResumenSesion(Sesion sesion)
+    private void EncolarResumenSesion(Sesion sesion)
     {
-        AppDialog.Show(
+        _resumenesSesionesPendientes.Enqueue(sesion);
+        if (_resumenSesionActivo)
+        {
+            return;
+        }
+
+        _resumenSesionActivo = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(MostrarSiguienteResumenSesion));
+    }
+
+    private void MostrarSiguienteResumenSesion()
+    {
+        if (_resumenesSesionesPendientes.Count == 0)
+        {
+            _resumenSesionActivo = false;
+            return;
+        }
+
+        Sesion sesion = _resumenesSesionesPendientes.Dequeue();
+        Window dialog = AppDialog.ShowNonModal(
             this,
             AppDialogType.Success,
             "// SESIÓN FINALIZADA",
@@ -467,16 +664,26 @@ public partial class DashboardWindow : Window
             },
             "TOTAL A COBRAR",
             sesion.Total.ToString("C"));
+        dialog.Closed += (_, _) =>
+        {
+            _resumenSesionActivo = false;
+            if (_resumenesSesionesPendientes.Count > 0)
+            {
+                _resumenSesionActivo = true;
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(MostrarSiguienteResumenSesion));
+            }
+        };
     }
 
-    private void MostrarErrorAlFinalizarSesion(string mensaje)
+    private void ProgramarErrorAlFinalizarSesion(string mensaje)
     {
-        AppDialog.Show(
-            this,
-            AppDialogType.Error,
-            "// ERROR AL CERRAR SESIÓN",
-            "NO SE PUDO GUARDAR LA SESIÓN",
-            $"La consola sigue activa. Intenta detenerla manualmente para volver a guardar.\n{mensaje}");
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            AppDialog.ShowNonModal(
+                this,
+                AppDialogType.Error,
+                "// ERROR AL CERRAR SESIÓN",
+                "NO SE PUDO GUARDAR LA SESIÓN",
+                message: $"La consola sigue activa. Intenta detenerla manualmente para volver a guardar.\n{mensaje}")));
     }
 
     private void InicializarConsolas()
@@ -515,7 +722,6 @@ public partial class DashboardWindow : Window
     private void CargarHistorialSesiones()
     {
         SesionService sesionService = new();
-        sesionService.LimpiarRegistrosAntiguos(30);
         _sesiones = sesionService.ObtenerUltimos30Dias();
         ActualizarHistorial();
     }
@@ -768,4 +974,80 @@ public partial class DashboardWindow : Window
         ventana.ShowDialog();
     }
 
+    private static decimal CalcularMonto(TimeSpan tiempo, decimal precioHora) =>
+        SessionClock.CalculateCharge(tiempo, precioHora);
+
+    private sealed class SessionChargeState
+    {
+        private readonly List<string> _tramos = new();
+        private decimal _montoPrevio;
+        private TimeSpan _inicioTramo;
+
+        public DateTime InicioSesion { get; }
+        public TimeSpan TiempoAcumulado { get; private set; }
+        public decimal PrecioControlExtra { get; }
+        public int ControlesExtraSeleccionados { get; private set; }
+        public bool TieneTransferencias => _tramos.Count > 0;
+        public bool DebeMostrarDesglose => TieneTransferencias || ControlesExtraSeleccionados > 0;
+
+        public SessionChargeState(DateTime inicioSesion, int controlesExtra, decimal precioControlExtra)
+        {
+            InicioSesion = inicioSesion;
+            ControlesExtraSeleccionados = controlesExtra;
+            PrecioControlExtra = precioControlExtra;
+        }
+
+        public void ActualizarControlesExtra(int cantidad)
+        {
+            if (cantidad is < 0 or > 3)
+            {
+                throw new ArgumentOutOfRangeException(nameof(cantidad));
+            }
+
+            ControlesExtraSeleccionados = cantidad;
+        }
+
+        public void CerrarTramo(string nombreConsola, TimeSpan tiempoAcumulado, decimal precioHora)
+        {
+            TimeSpan tiempoTramo = tiempoAcumulado - _inicioTramo;
+            if (tiempoTramo < TimeSpan.Zero)
+            {
+                throw new InvalidOperationException("El tiempo acumulado de la sesión no puede retroceder.");
+            }
+
+            decimal montoTramo = CalcularMonto(tiempoTramo, precioHora);
+            _montoPrevio = Math.Round(_montoPrevio + montoTramo, 2);
+            _tramos.Add($"{nombreConsola}: {montoTramo:C2}");
+            _inicioTramo = tiempoAcumulado;
+            TiempoAcumulado = tiempoAcumulado;
+        }
+
+        public decimal CalcularTotal(TimeSpan tiempoAcumulado, decimal precioHora)
+        {
+            TimeSpan tiempoTramo = tiempoAcumulado - _inicioTramo;
+            if (tiempoTramo < TimeSpan.Zero)
+            {
+                throw new InvalidOperationException("El tiempo acumulado de la sesión no puede retroceder.");
+            }
+
+            decimal montoControles = ControlesExtraSeleccionados * PrecioControlExtra;
+            return Math.Round(_montoPrevio + CalcularMonto(tiempoTramo, precioHora) + montoControles, 2);
+        }
+
+        public string ObtenerDesglose(string nombreConsola, TimeSpan tiempoAcumulado, decimal precioHora)
+        {
+            TimeSpan tiempoTramo = tiempoAcumulado - _inicioTramo;
+            if (tiempoTramo < TimeSpan.Zero)
+            {
+                throw new InvalidOperationException("El tiempo acumulado de la sesión no puede retroceder.");
+            }
+
+            string tiempo = _tramos.Count > 0
+                ? string.Join(" + ", _tramos.Append($"{nombreConsola}: {CalcularMonto(tiempoTramo, precioHora):C2}"))
+                : $"Tiempo: {CalcularMonto(tiempoTramo, precioHora):C2}";
+            return ControlesExtraSeleccionados > 0
+                ? $"{tiempo} + Controles: {ControlesExtraSeleccionados * PrecioControlExtra:C2}"
+                : tiempo;
+        }
+    }
 }

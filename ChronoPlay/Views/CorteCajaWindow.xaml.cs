@@ -25,8 +25,7 @@ public partial class CorteCajaWindow : Window
             caja.ObtenerGastosExtras(hoy);
 
         decimal totalIngresos =
-            ingresosConsolas +
-            ingresosProductos;
+            CajaService.CalcularTotalIngresos(ingresosConsolas, ingresosProductos);
 
         decimal totalGastos =
             comprasInventario +

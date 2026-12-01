@@ -26,6 +26,16 @@ public partial class App : Application
                 }
             }
         }
+        catch (UnsupportedDatabaseVersionException exception)
+        {
+            MessageBox.Show(
+                exception.Message,
+                "ChronoPlay requiere una actualización",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            Shutdown(-1);
+            return;
+        }
         catch (Exception exception)
         {
             try
