@@ -61,6 +61,7 @@
                 </StackPanel>
                 <WrapPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
                     <Button x:Name="btnAgregar" Content="Agregar" MinWidth="105" Height="40" Margin="4" Style="{StaticResource PrimaryButtonStyle}" Click="btnAgregar_Click"/>
+                    <Button x:Name="btnRegistrarCompra" Content="Registrar compra" MinWidth="145" Height="40" Margin="4" Style="{StaticResource GhostButtonStyle}" Click="btnRegistrarCompra_Click"/>
                     <Button x:Name="btnEditar" Content="Editar" MinWidth="90" Height="40" Margin="4" Style="{StaticResource GhostButtonStyle}" Click="btnEditar_Click"/>
                     <Button x:Name="btnEliminar" Content="Eliminar" MinWidth="95" Height="40" Margin="4" Style="{StaticResource StopButtonStyle}" Click="btnEliminar_Click"/>
                     <Border Background="{StaticResource CardInnerBg}"

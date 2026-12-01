@@ -7,9 +7,23 @@ namespace ChronoPlay.Services;
 
 public class ProductoService
 {
+    private readonly DbContextOptions<ChronoPlayDbContext>? _options;
+
+    public ProductoService()
+    {
+    }
+
+    internal ProductoService(DbContextOptions<ChronoPlayDbContext> options)
+    {
+        _options = options;
+    }
+
+    private ChronoPlayDbContext CrearContexto() =>
+        _options is null ? new ChronoPlayDbContext() : new ChronoPlayDbContext(_options);
+
     public List<Producto> ObtenerTodos()
     {
-        using ChronoPlayDbContext db = new();
+        using ChronoPlayDbContext db = CrearContexto();
 
         return db.Productos
                  .OrderBy(p => p.Nombre)
@@ -18,77 +32,99 @@ public class ProductoService
 
     public void Agregar(Producto producto)
     {
-        using ChronoPlayDbContext db = new();
-#if CHRONOPLAY_PUBLISHED
-        using var transactionSqlite = db.Database.BeginTransaction(IsolationLevel.Serializable);
-        producto.Id = 0;
-        db.Productos.Add(producto);
-        db.MovimientosCaja.Add(new MovimientoCaja
+        if (producto.Stock < 0 || producto.Costo < 0)
         {
-            Fecha = DateTime.Now,
-            Tipo = "COMPRA",
-            Concepto = $"{producto.Nombre} - {producto.Proveedor}",
-            Monto = producto.Costo * producto.Stock,
-            Naturaleza = "GASTO"
-        });
-        db.SaveChanges();
-        transactionSqlite.Commit();
-#else
-        using var transaction = db.Database.BeginTransaction(IsolationLevel.Serializable);
-
-        List<int> idsExistentes = db.Productos
-            .FromSqlRaw("SELECT * FROM dbo.Productos WITH (UPDLOCK, HOLDLOCK)")
-            .OrderBy(item => item.Id)
-            .Select(item => item.Id)
-            .ToList();
-
-        int idDisponible = 1;
-        foreach (int id in idsExistentes)
-        {
-            if (id == idDisponible)
-            {
-                if (idDisponible == int.MaxValue)
-                {
-                    throw new InvalidOperationException(
-                        "No hay más identificadores disponibles para productos.");
-                }
-
-                idDisponible++;
-            }
-            else if (id > idDisponible)
-            {
-                break;
-            }
+            throw new InvalidOperationException("El stock y el costo inicial no pueden ser negativos.");
         }
 
-        producto.Id = idDisponible;
+        using ChronoPlayDbContext db = CrearContexto();
+        using var transaction = db.Database.BeginTransaction(IsolationLevel.Serializable);
+        DateTime? fechaCompraInicial = null;
+        producto.Id = 0;
+        db.Productos.Add(producto);
+        db.SaveChanges();
 
-        db.Database.ExecuteSqlRaw("SET IDENTITY_INSERT dbo.Productos ON");
-        try
+        if (producto.Stock > 0)
         {
-            db.Productos.Add(producto);
+            DateTime fecha = DateTime.Now;
+            fechaCompraInicial = fecha;
+            decimal total;
+            try
+            {
+                total = Math.Round(producto.Costo * producto.Stock, 2);
+            }
+            catch (OverflowException exception)
+            {
+                throw new InvalidOperationException("El costo total de la compra inicial excede el importe permitido.", exception);
+            }
+            CompraProveedor compra = new()
+            {
+                Fecha = fecha, Proveedor = producto.Proveedor, Producto = producto.Nombre,
+                Cantidad = producto.Stock, CostoUnitario = producto.Costo, Total = total,
+                ProductoId = producto.Id
+            };
+            db.Compras.Add(compra);
+            db.SaveChanges();
             db.MovimientosCaja.Add(new MovimientoCaja
             {
-                Fecha = DateTime.Now,
-                Tipo = "COMPRA",
-                Concepto = $"{producto.Nombre} - {producto.Proveedor}",
-                Monto = producto.Costo * producto.Stock,
-                Naturaleza = "GASTO"
+                Fecha = fecha, Tipo = "COMPRA", Concepto = $"{producto.Nombre} - {producto.Proveedor}",
+                Monto = total, Naturaleza = "GASTO", CompraId = compra.Id
             });
             db.SaveChanges();
         }
-        finally
-        {
-            db.Database.ExecuteSqlRaw("SET IDENTITY_INSERT dbo.Productos OFF");
-        }
 
         transaction.Commit();
-#endif
+        if (fechaCompraInicial is DateTime fechaRegistrada) HistorialChangeNotifier.Notify(fechaRegistrada);
+    }
+
+    public void RegistrarCompra(int productoId, int cantidad, decimal costoTotal)
+    {
+        if (cantidad <= 0)
+        {
+            throw new InvalidOperationException("La cantidad debe ser un entero mayor que cero.");
+        }
+
+        if (costoTotal < 0)
+        {
+            throw new InvalidOperationException("El costo total no puede ser negativo.");
+        }
+
+        using ChronoPlayDbContext db = CrearContexto();
+        using var transaction = db.Database.BeginTransaction(IsolationLevel.Serializable);
+        Producto? producto = db.Productos.FirstOrDefault(item => item.Id == productoId);
+        if (producto is null)
+        {
+            throw new InvalidOperationException("El producto seleccionado ya no existe.");
+        }
+
+        if (producto.Stock > int.MaxValue - cantidad)
+        {
+            throw new InvalidOperationException("La cantidad de reposición excede el stock máximo permitido.");
+        }
+
+        producto.Stock += cantidad;
+        DateTime fecha = DateTime.Now;
+        CompraProveedor compra = new()
+        {
+            Fecha = fecha, Proveedor = producto.Proveedor, Producto = producto.Nombre,
+            Cantidad = cantidad, CostoUnitario = costoTotal / cantidad,
+            Total = costoTotal, ProductoId = producto.Id
+        };
+        db.Compras.Add(compra);
+        db.SaveChanges();
+        db.MovimientosCaja.Add(new MovimientoCaja
+        {
+            Fecha = fecha, Tipo = "COMPRA", Concepto = $"{producto.Nombre} - {producto.Proveedor}",
+            Monto = costoTotal, Naturaleza = "GASTO", CompraId = compra.Id
+        });
+        db.SaveChanges();
+        transaction.Commit();
+        HistorialChangeNotifier.Notify(fecha);
     }
 
     public void Actualizar(Producto producto)
     {
-        using ChronoPlayDbContext db = new();
+        using ChronoPlayDbContext db = CrearContexto();
 
         db.Productos.Update(producto);
 
@@ -113,7 +149,7 @@ public class ProductoService
                 "La cantidad a descontar debe ser mayor que cero.");
         }
 
-        using ChronoPlayDbContext db = new();
+        using ChronoPlayDbContext db = CrearContexto();
         using var transaction = db.Database.BeginTransaction();
 
         foreach (var item in cantidades)
@@ -158,7 +194,7 @@ public class ProductoService
                 "La cantidad a descontar debe ser mayor que cero.");
         }
 
-        using ChronoPlayDbContext db = new();
+        using ChronoPlayDbContext db = CrearContexto();
 
         int filasActualizadas = db.Productos
             .Where(producto => producto.Id == productoId &&
@@ -190,23 +226,32 @@ public class ProductoService
 
     public void Eliminar(int id)
     {
-        using ChronoPlayDbContext db = new();
-
-        Producto? producto =
-            db.Productos.FirstOrDefault(
-                p => p.Id == id);
-
-        if (producto != null)
+        using ChronoPlayDbContext db = CrearContexto();
+        using var transaction = db.Database.BeginTransaction(IsolationLevel.Serializable);
+        Producto? producto = db.Productos.FirstOrDefault(item => item.Id == id);
+        if (producto is null)
         {
-            db.Productos.Remove(producto);
-
-            db.SaveChanges();
+            return;
         }
+
+        foreach (Venta venta in db.Ventas.Where(item => item.ProductoId == id).ToList())
+        {
+            venta.ProductoId = null;
+        }
+
+        foreach (CompraProveedor compra in db.Compras.Where(item => item.ProductoId == id).ToList())
+        {
+            compra.ProductoId = null;
+        }
+
+        db.Productos.Remove(producto);
+        db.SaveChanges();
+        transaction.Commit();
     }
 
     public Producto? ObtenerPorId(int id)
     {
-        using ChronoPlayDbContext db = new();
+        using ChronoPlayDbContext db = CrearContexto();
 
         return db.Productos
                  .FirstOrDefault(

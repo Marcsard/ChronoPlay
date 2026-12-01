@@ -34,17 +34,20 @@ public class SesionService
         using var transaction = db.Database.BeginTransaction();
 
         db.Sesiones.Add(sesion);
+        db.SaveChanges();
         db.MovimientosCaja.Add(new MovimientoCaja
         {
             Fecha = sesion.Fin,
             Tipo = "CONSOLA",
             Concepto = detalle ?? sesion.Consola,
             Monto = sesion.Total,
-            Naturaleza = "INGRESO"
+            Naturaleza = "INGRESO",
+            SesionId = sesion.Id
         });
 
         db.SaveChanges();
         transaction.Commit();
+        HistorialChangeNotifier.Notify(sesion.Fin);
     }
 
     public void Eliminar(int id)

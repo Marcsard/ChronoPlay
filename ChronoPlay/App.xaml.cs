@@ -75,6 +75,7 @@ public partial class App : Application
             return;
         }
 #else
+        DatabaseBootstrapper.InitializeDevelopment();
         using (ChronoPlayDbContext db = new())
         {
             PasswordService.MigrateLegacyPasswords(db);

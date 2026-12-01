@@ -48,7 +48,7 @@
                     BorderThickness="1"
                     CornerRadius="10"
                     Padding="20"
-                    Margin="0,0,0,15">
+                    Margin="0,0,0,12">
 
                 <StackPanel Orientation="Horizontal">
                     <ContentControl Content="{StaticResource AppIconSettingsGeometry}"
@@ -79,11 +79,11 @@
                     BorderThickness="1"
                     CornerRadius="10"
                     Padding="20"
-                    Margin="0,0,0,15">
+                    Margin="0,0,0,12">
 
                 <StackPanel>
 
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,15">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                         <ContentControl Content="{StaticResource AppIconStoreGeometry}"
                                         Style="{StaticResource AppIconBadgeStyle}"
                                         Width="38" Height="38"
@@ -97,12 +97,14 @@
                     </StackPanel>
 
                     <TextBlock Text="Nombre del negocio"
-                               Foreground="{StaticResource TextNav}"/>
+                               Foreground="{StaticResource TextNav}"
+                               Margin="0,0,0,3"/>
 
                     <TextBox x:Name="txtNombre"
                              Height="40"
                              MaxLength="60"
-                             Margin="0,5,0,0"/>
+                             Margin="0,4,0,0"
+                             BorderThickness="1"/>
 
                 </StackPanel>
 
@@ -116,11 +118,11 @@
                     BorderThickness="1"
                     CornerRadius="10"
                     Padding="20"
-                    Margin="0,0,0,15">
+                    Margin="0,0,0,12">
 
                 <StackPanel>
 
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,15">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                         <ContentControl Content="{StaticResource AppIconAlarmGeometry}"
                                         Style="{StaticResource AppIconBadgeStyle}"
                                         Width="38" Height="38"
@@ -172,7 +174,7 @@
 
                 <StackPanel>
 
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,15">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                         <ContentControl Content="{StaticResource AppIconDiskGeometry}"
                                         Style="{StaticResource AppIconBadgeStyle}"
                                         Width="38" Height="38"
@@ -186,12 +188,13 @@
                     </StackPanel>
 
                     <TextBlock Text="Retención del historial"
-                               Foreground="{StaticResource TextNav}"/>
+                                Foreground="{StaticResource TextNav}"
+                                Margin="0,0,0,3"/>
 
                     <ComboBox x:Name="cmbHistorial"
                               SelectedValuePath="Content"
                               Height="40"
-                              Margin="0,5,0,15">
+                              Margin="0,4,0,12">
 
                         <ComboBoxItem Content="7 días"/>
                         <ComboBoxItem Content="15 días"/>
@@ -235,10 +238,10 @@
                     BorderThickness="1"
                     CornerRadius="10"
                     Padding="20"
-                    Margin="0,15,0,0">
+                    Margin="0,0,0,12">
 
                 <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,15">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                         <ContentControl Content="{StaticResource AppIconStoreGeometry}"
                                         Style="{StaticResource AppIconBadgeStyle}"
                                         Width="38" Height="38"
@@ -256,11 +259,13 @@
                     </StackPanel>
 
                     <TextBlock Text="Precio por control extra"
-                               Foreground="{StaticResource TextNav}"/>
+                               Foreground="{StaticResource TextNav}"
+                               Margin="0,0,0,3"/>
                     <TextBox x:Name="txtPrecioControlExtra"
                              Height="40"
                              MaxLength="12"
-                             Margin="0,5,0,0"
+                             Margin="0,4,0,0"
+                             BorderThickness="1"
                              ToolTip="Usa un valor mayor o igual a 0 con hasta dos decimales."/>
                 </StackPanel>
             </Border>

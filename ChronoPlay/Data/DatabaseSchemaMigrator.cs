@@ -45,7 +45,8 @@ public static class DatabaseSchemaMigrator
 
     private static readonly IReadOnlyList<SchemaMigration> Migrations =
     [
-        new(1, "AdditiveLegacyBaselineAndDateIndexes", ApplyAdditiveLegacyBaseline)
+        new(1, "AdditiveLegacyBaselineAndDateIndexes", ApplyAdditiveLegacyBaseline),
+        new(2, "AddInventoryOperationReferences", ApplyInventoryOperationReferences)
     ];
 
     public static void EnsureSupportedSchemaVersion(string databaseFile)
@@ -78,7 +79,14 @@ public static class DatabaseSchemaMigrator
     internal static void ApplyPendingMigrations(
         string databaseFile,
         bool createBackup,
-        bool writeMigrationLog)
+        bool writeMigrationLog) =>
+        ApplyPendingMigrations(databaseFile, createBackup, writeMigrationLog, AppDataPaths.BackupsDirectory);
+
+    internal static void ApplyPendingMigrations(
+        string databaseFile,
+        bool createBackup,
+        bool writeMigrationLog,
+        string backupDirectory)
     {
         EnsureSupportedSchemaVersion(databaseFile);
         using SqliteConnection connection = new($"Data Source={databaseFile};Foreign Keys=True;Pooling=False");
@@ -99,7 +107,7 @@ public static class DatabaseSchemaMigrator
             DatabaseBackupVerification verification = CreateBackup(
                 connection,
                 currentVersion,
-                AppDataPaths.BackupsDirectory);
+                backupDirectory);
             backupPath = verification.Path;
             if (writeMigrationLog)
             {
@@ -130,8 +138,26 @@ public static class DatabaseSchemaMigrator
                     }
                 }
 
+                if (backupPath is not null)
+                {
+                    try
+                    {
+                        connection.Close();
+                        SqliteConnection.ClearAllPools();
+                        File.Copy(backupPath, databaseFile, overwrite: true);
+                        if (writeMigrationLog)
+                        {
+                            StartupLog.WriteMigration(0, "Restauración de respaldo", "RESTAURADA");
+                        }
+                    }
+                    catch (Exception restoreException)
+                    {
+                        exception = new AggregateException(exception, restoreException);
+                    }
+                }
+
                 throw new SchemaMigrationException(
-                    $"Falló la migración {migration.Version} ({migration.Name}). No se avanzó la versión y los cambios de esa migración se revirtieron.",
+                    $"Falló la migración {migration.Version} ({migration.Name}). La aplicación se detuvo y se intentó restaurar la base original desde el respaldo verificado.",
                     backupPath,
                     exception);
             }
@@ -289,6 +315,16 @@ public static class DatabaseSchemaMigrator
         CreateIndexIfColumnExists(connection, transaction, "Sesiones", "Fin", "IX_Sesiones_Fin");
         CreateIndexIfColumnExists(connection, transaction, "Ventas", "Fecha", "IX_Ventas_Fecha");
         CreateIndexIfColumnExists(connection, transaction, "MovimientosCaja", "Fecha", "IX_MovimientosCaja_Fecha");
+    }
+
+    private static void ApplyInventoryOperationReferences(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        EnsureColumn(connection, transaction, "Ventas", "ProductoId", "INTEGER NULL");
+        EnsureColumn(connection, transaction, "Ventas", "Cantidad", "INTEGER NULL");
+        EnsureColumn(connection, transaction, "Compras", "ProductoId", "INTEGER NULL");
+        EnsureColumn(connection, transaction, "MovimientosCaja", "SesionId", "INTEGER NULL");
+        EnsureColumn(connection, transaction, "MovimientosCaja", "VentaId", "INTEGER NULL");
+        EnsureColumn(connection, transaction, "MovimientosCaja", "CompraId", "INTEGER NULL");
     }
 
     private static void EnsureTable(

@@ -56,6 +56,23 @@ public partial class InventarioWindow : Window
         }
     }
 
+    private void btnRegistrarCompra_Click(object sender, RoutedEventArgs e)
+    {
+        if (_productoService.ObtenerTodos().Count == 0)
+        {
+            AppDialog.Show(this, AppDialogType.Warning, "// INVENTARIO VACÍO", "NO HAY PRODUCTOS", "Agregue un producto antes de registrar una compra.");
+            return;
+        }
+
+        RegistrarCompraWindow ventana = new() { Owner = this };
+        if (ventana.ShowDialog() == true)
+        {
+            CargarProductos();
+            AppDialog.Show(this, AppDialogType.Success, "// COMPRA REGISTRADA", "STOCK ACTUALIZADO",
+                "La compra, el stock y el movimiento de caja se guardaron correctamente.");
+        }
+    }
+
     private void btnEliminar_Click(
     object sender,
     RoutedEventArgs e)
@@ -79,7 +96,7 @@ public partial class InventarioWindow : Window
             this,
             "// CONFIRMAR ACCIÓN",
             "ELIMINAR PRODUCTO",
-            $"¿Deseas eliminar '{producto.Nombre}'?",
+            $"¿Deseas eliminar '{producto.Nombre}'?\n\nSe conservarán las ventas, compras y movimientos de caja históricos; únicamente se quitará la referencia al producto.",
             "Eliminar");
 
         if (confirmar)

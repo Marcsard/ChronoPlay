@@ -15,4 +15,6 @@ public class CompraProveedor
     public decimal CostoUnitario { get; set; }
 
     public decimal Total { get; set; }
+
+    public int? ProductoId { get; set; }
 }

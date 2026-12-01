@@ -13,6 +13,8 @@ public partial class ReportesWindow : Window
     public ReportesWindow()
     {
         InitializeComponent();
+        HistorialChangeNotifier.Changed += HistorialChangeNotifier_Changed;
+        Closed += (_, _) => HistorialChangeNotifier.Changed -= HistorialChangeNotifier_Changed;
         dpFecha.DisplayDateEnd = DateTime.Today;
         dpFecha.SelectedDate = DateTime.Today;
         CargarAnios();
@@ -20,6 +22,16 @@ public partial class ReportesWindow : Window
         _inicializando = false;
         ActualizarVista();
         ConsultarReporte();
+    }
+
+    private void HistorialChangeNotifier_Changed(DateTime fecha)
+    {
+        bool corresponde = _vistaDia
+            ? dpFecha.SelectedDate?.Date == fecha.Date
+            : cmbAnio.SelectedItem is int anio && anio == fecha.Year && cmbMes.SelectedIndex == fecha.Month - 1;
+        if (!corresponde) return;
+        if (Dispatcher.CheckAccess()) ConsultarReporte();
+        else Dispatcher.Invoke(ConsultarReporte);
     }
 
     private void CargarAnios()

@@ -15,9 +15,10 @@ try
     VerifyReportsAndRetention();
     VerifyBackupWithWal(root);
     VerifyMigrationIdempotency(root);
+    VerifyVersion11MigrationAndInventory(root);
     VerifyFutureVersionIsReadOnly(root);
     VerifySessionClock();
-    Console.WriteLine("PASS: PBKDF2 password hashing and legacy migration, report totals, WAL backup integrity/counts, migration idempotency, future-version guard, and session clock/dialog behavior.");
+    Console.WriteLine("PASS: PBKDF2 conversion, report totals, WAL backup, schema migration/second open, inventory purchase/sale reversals, history preservation, future-version guard, and session clock/dialog behavior.");
 }
 finally
 {
@@ -288,7 +289,7 @@ static void VerifyMigrationIdempotency(string root)
     DatabaseSchemaMigrator.ApplyPendingMigrations(databasePath, createBackup: false, writeMigrationLog: false);
     long versionAfterFirstOpen = ReadUserVersion(databasePath);
     DatabaseSchemaMigrator.ApplyPendingMigrations(databasePath, createBackup: false, writeMigrationLog: false);
-    Assert(versionAfterFirstOpen == 1 && ReadUserVersion(databasePath) == versionAfterFirstOpen,
+    Assert(versionAfterFirstOpen == 2 && ReadUserVersion(databasePath) == versionAfterFirstOpen,
         "the migration version changed on the second startup");
     using SqliteConnection migrated = new(new SqliteConnectionStringBuilder
     {
@@ -299,6 +300,271 @@ static void VerifyMigrationIdempotency(string root)
     migrated.Open();
     Assert(Convert.ToInt64(Scalar(migrated, "SELECT COUNT(*) FROM Usuarios;")) == 1,
         "the migration did not preserve the original user row");
+}
+
+static void VerifyVersion11MigrationAndInventory(string root)
+{
+    string databasePath = Path.Combine(root, "version-1.1.db");
+    string backupDirectory = Path.Combine(root, "version-1.1-backups");
+    DbContextOptions<ChronoPlayDbContext> options = new DbContextOptionsBuilder<ChronoPlayDbContext>()
+        .UseSqlite($"Data Source={databasePath};Foreign Keys=True;Pooling=False")
+        .Options;
+    string legacyPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+    int legacySaleId;
+    int legacyPurchaseId;
+
+    using (ChronoPlayDbContext db = new(options))
+    {
+        db.Database.EnsureCreated();
+        db.Usuarios.Add(new Usuario
+        {
+            Nombre = "Version 1.1 account", UsuarioLogin = "legacy-verification",
+            Password = legacyPassword, Rol = "Administrador", Activo = true, FechaCreacion = DateTime.Today
+        });
+        db.Productos.Add(new Producto
+        {
+            Nombre = "Legacy product", Categoria = "Test", Costo = 2m, PrecioVenta = 5m,
+            Stock = 8, StockMinimo = 1, Proveedor = "Legacy supplier"
+        });
+        db.SaveChanges();
+        int productId = db.Productos.Single().Id;
+        Venta legacySale = new()
+        {
+            Fecha = DateTime.Today.AddHours(9), Tipo = "PRODUCTO", Concepto = "Legacy sale", Total = 10m,
+            Usuario = "legacy-verification"
+        };
+        CompraProveedor legacyPurchase = new()
+        {
+            Fecha = DateTime.Today.AddHours(8), Proveedor = "Legacy supplier", Producto = "Legacy product",
+            Cantidad = 2, CostoUnitario = 2m, Total = 4m
+        };
+        db.Ventas.Add(legacySale);
+        db.Compras.Add(legacyPurchase);
+        db.MovimientosCaja.AddRange(
+            Movement(legacySale.Fecha, "PRODUCTO", legacySale.Concepto, legacySale.Total, "INGRESO"),
+            Movement(legacyPurchase.Fecha, "COMPRA", "Legacy product - Legacy supplier", legacyPurchase.Total, "GASTO"),
+            Movement(DateTime.Today.AddHours(10), "CONSOLA", "Orphan console charge", 5m, "INGRESO"));
+        db.SaveChanges();
+        legacySaleId = legacySale.Id;
+        legacyPurchaseId = legacyPurchase.Id;
+        Assert(productId > 0, "the 1.1 fixture did not create its product");
+    }
+
+    using (SqliteConnection connection = new($"Data Source={databasePath};Pooling=False"))
+    {
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "ALTER TABLE Ventas DROP COLUMN ProductoId; ALTER TABLE Ventas DROP COLUMN Cantidad; ALTER TABLE Compras DROP COLUMN ProductoId; ALTER TABLE MovimientosCaja DROP COLUMN SesionId; ALTER TABLE MovimientosCaja DROP COLUMN VentaId; ALTER TABLE MovimientosCaja DROP COLUMN CompraId; PRAGMA user_version=1;";
+        command.ExecuteNonQuery();
+    }
+
+    DatabaseSchemaMigrator.ApplyPendingMigrations(databasePath, createBackup: true, writeMigrationLog: false, backupDirectory);
+    string backupPath = Directory.GetFiles(backupDirectory, "*.bak").Single();
+    Assert(File.Exists(backupPath), "opening a 1.1 database did not create its verified backup");
+    Assert(ReadUserVersion(databasePath) == 2, "the 1.1 database did not migrate to schema version 2");
+    using (SqliteConnection backup = new($"Data Source={backupPath};Mode=ReadOnly;Pooling=False"))
+    {
+        backup.Open();
+        Assert(Convert.ToString(Scalar(backup, "PRAGMA integrity_check;")) == "ok" &&
+               Convert.ToInt64(Scalar(backup, "SELECT COUNT(*) FROM Ventas;")) == 1 &&
+               Convert.ToInt64(Scalar(backup, "SELECT COUNT(*) FROM Compras;")) == 1,
+            "the 1.1 pre-migration backup failed integrity or data-count verification");
+    }
+
+    using (ChronoPlayDbContext db = new(options))
+    {
+        Assert(PasswordService.MigrateLegacyPasswords(db) == 1, "the legacy 1.1 password was not converted");
+        string hashed = db.Usuarios.Single().Password;
+        Assert(hashed != legacyPassword && PasswordService.Verify(legacyPassword, hashed),
+            "the converted 1.1 password is not a valid PBKDF2 hash");
+        Assert(db.Ventas.Single().Id == legacySaleId && db.Compras.Single().Id == legacyPurchaseId &&
+               db.Productos.Single().Stock == 8,
+            "the 1.1 migration did not preserve existing account, sale, purchase, or stock data");
+    }
+
+    DatabaseSchemaMigrator.ApplyPendingMigrations(databasePath, createBackup: true, writeMigrationLog: false, backupDirectory);
+    Assert(ReadUserVersion(databasePath) == 2, "opening the migrated database a second time changed its schema");
+
+    ProductoService products = new(options);
+    Producto legacyProduct = products.ObtenerTodos().Single();
+    VentaService sales = new(options);
+    HistorialService history = new(options);
+    RegistroService records = new(options);
+    CajaService cash = new(options);
+
+    HistorialRegistro legacySaleRow = history.ObtenerPorDia(DateTime.Today)
+        .Single(row => row.VentaId == legacySaleId);
+    Assert(legacySaleRow.RequiereAjusteManualInventario && legacySaleRow.MovimientoCajaId is not null,
+        "a legacy sale without inventory references was not surfaced for manual adjustment");
+    try
+    {
+        records.Eliminar(legacySaleRow, confirmarSinAjusteInventario: false);
+        throw new InvalidOperationException("a legacy sale deletion skipped its explicit inventory warning");
+    }
+    catch (InventoryAdjustmentConfirmationRequiredException)
+    {
+    }
+    records.Eliminar(legacySaleRow, confirmarSinAjusteInventario: true);
+    Assert(products.ObtenerPorId(legacyProduct.Id)?.Stock == 8,
+        "deleting a legacy sale changed inventory despite missing quantity/product data");
+
+    HistorialRegistro legacyPurchaseRow = history.ObtenerPorDia(DateTime.Today)
+        .Single(row => row.CompraId == legacyPurchaseId);
+    records.Eliminar(legacyPurchaseRow, confirmarSinAjusteInventario: true);
+    Assert(products.ObtenerPorId(legacyProduct.Id)?.Stock == 8,
+        "deleting a legacy purchase changed inventory despite missing product reference");
+
+    HistorialRegistro orphanConsole = history.ObtenerPorDia(DateTime.Today)
+        .Single(row => row.Origen == HistorialRegistro.OrigenMovimiento && row.Detalle == "Orphan console charge");
+    records.Eliminar(orphanConsole, confirmarSinAjusteInventario: false);
+    Assert(!history.ObtenerPorDia(DateTime.Today).Any(row => row.Detalle == "Orphan console charge"),
+        "an orphan console movement could not be displayed and deleted");
+
+    DateTime activeStart = DateTime.Today.AddHours(11);
+    AddActiveSession(options, activeStart);
+    HistorialRegistro activeSession = history.ObtenerPorDia(DateTime.Today)
+        .Single(row => row.Origen == HistorialRegistro.OrigenSesion && row.Detalle == "Active console");
+    try
+    {
+        records.Eliminar(activeSession, confirmarSinAjusteInventario: false);
+        throw new InvalidOperationException("an in-progress console session was deleted");
+    }
+    catch (InvalidOperationException exception) when (exception.Message.Contains("sigue en curso", StringComparison.OrdinalIgnoreCase))
+    {
+    }
+    using (ChronoPlayDbContext db = new(options))
+    {
+        Assert(db.Sesiones.Any(item => item.Id == activeSession.SesionId) &&
+               db.MovimientosCaja.Any(item => item.SesionId == activeSession.SesionId),
+            "blocking active-session deletion removed its session or cash movement");
+    }
+
+    products.RegistrarCompra(legacyProduct.Id, 4, 6.75m);
+    Assert(products.ObtenerPorId(legacyProduct.Id)?.Stock == 12 &&
+           cash.ObtenerComprasInventario(DateTime.Today) == 6.75m,
+        "replenishment did not atomically add stock and cash expense");
+    using (ChronoPlayDbContext db = new(options))
+    {
+        CompraProveedor purchase = db.Compras.Single(item => item.ProductoId == legacyProduct.Id && item.Cantidad == 4);
+        Assert(db.MovimientosCaja.Any(item => item.CompraId == purchase.Id && item.Monto == purchase.Total),
+            "replenishment did not link its purchase row to the cash movement");
+    }
+    Venta sale = sales.RegistrarVenta(legacyProduct.Id, 3);
+    Assert(sale.ProductoId == legacyProduct.Id && sale.Cantidad == 3 &&
+           products.ObtenerPorId(legacyProduct.Id)?.Stock == 9 &&
+           cash.ObtenerIngresosProductos(DateTime.Today) == sale.Total,
+        "multi-unit sale did not persist its product reference, quantity, stock, and cash income");
+    List<HistorialRegistro> dailyHistory = history.ObtenerPorDia(DateTime.Today);
+    Assert(dailyHistory.Where(item => item.Importe > 0).Sum(item => item.Importe) == sale.Total + 5m &&
+           -dailyHistory.Where(item => item.Importe < 0).Sum(item => item.Importe) == 6.75m &&
+           dailyHistory.Sum(item => item.Importe) == sale.Total + 5m - 6.75m,
+        "the selected-day history totals did not include source-linked income, expense, and net values exactly once");
+    using (ChronoPlayDbContext db = new(options))
+    {
+        MovimientoCaja movement = db.MovimientosCaja.Single(item => item.VentaId == sale.Id);
+        Assert(movement.Monto == sale.Total && movement.Naturaleza == "INGRESO",
+            "the sale cash movement was not linked to its source row");
+    }
+
+    HistorialRegistro saleRow = history.ObtenerPorDia(DateTime.Today).Single(row => row.VentaId == sale.Id);
+    records.Eliminar(saleRow, confirmarSinAjusteInventario: false);
+    Assert(products.ObtenerPorId(legacyProduct.Id)?.Stock == 12 &&
+           cash.ObtenerIngresosProductos(DateTime.Today) == 0m,
+        "deleting a linked sale did not restore its units and remove the cash income");
+    HistorialRegistro purchaseRow = history.ObtenerPorDia(DateTime.Today)
+        .Single(row => row.CompraId is int id && id != legacyPurchaseId && row.Detalle.Contains("Legacy product", StringComparison.Ordinal));
+    records.Eliminar(purchaseRow, confirmarSinAjusteInventario: false);
+    Assert(products.ObtenerPorId(legacyProduct.Id)?.Stock == 8 &&
+           cash.ObtenerComprasInventario(DateTime.Today) == 0m,
+        "deleting a linked replenishment did not deduct its units and remove the expense");
+
+    Producto initialProduct = new()
+    {
+        Nombre = "Initial stock product", Categoria = "Test", Costo = 2.50m,
+        PrecioVenta = 6m, Stock = 2, StockMinimo = 0, Proveedor = "Test supplier"
+    };
+    products.Agregar(initialProduct);
+    using (ChronoPlayDbContext db = new(options))
+    {
+        CompraProveedor initialPurchase = db.Compras.Single(item => item.ProductoId == initialProduct.Id);
+        MovimientoCaja movement = db.MovimientosCaja.Single(item => item.CompraId == initialPurchase.Id);
+        Assert(initialPurchase.Cantidad == 2 && initialPurchase.Total == 5m && movement.Monto == 5m &&
+               cash.ObtenerComprasInventario(DateTime.Today) == 5m,
+            "initial stock was not recorded once as purchase and cash expense");
+    }
+    HistorialRegistro initialPurchaseRow = history.ObtenerPorDia(DateTime.Today)
+        .Single(row => row.CompraId is int id && row.CompraId == FindPurchaseId(options, initialProduct.Id));
+    records.Eliminar(initialPurchaseRow, confirmarSinAjusteInventario: false);
+    Assert(products.ObtenerPorId(initialProduct.Id)?.Stock == 0 &&
+           cash.ObtenerComprasInventario(DateTime.Today) == 0m,
+        "deleting the initial purchase did not reverse its stock and expense");
+
+    products.RegistrarCompra(legacyProduct.Id, 4, 8m);
+    using (ChronoPlayDbContext db = new(options))
+    {
+        Producto item = db.Productos.Single(product => product.Id == legacyProduct.Id);
+        item.Stock = 1;
+        db.SaveChanges();
+    }
+    HistorialRegistro blockingPurchase = history.ObtenerPorDia(DateTime.Today)
+        .Single(row => row.CompraId is int id && row.Detalle.Contains("Legacy product", StringComparison.Ordinal));
+    try
+    {
+        records.Eliminar(blockingPurchase, confirmarSinAjusteInventario: false);
+        throw new InvalidOperationException("purchase deletion was allowed to make inventory negative");
+    }
+    catch (InvalidOperationException exception) when (exception.Message.Contains("stock actual", StringComparison.OrdinalIgnoreCase))
+    {
+    }
+    Assert(products.ObtenerPorId(legacyProduct.Id)?.Stock == 1,
+        "a blocked purchase deletion changed the stock");
+
+    Producto archived = new()
+    {
+        Nombre = "Archived product", Categoria = "Test", Costo = 1m,
+        PrecioVenta = 3m, Stock = 0, StockMinimo = 0, Proveedor = "Archive supplier"
+    };
+    products.Agregar(archived);
+    products.RegistrarCompra(archived.Id, 2, 2m);
+    sales.RegistrarVenta(archived.Id, 1);
+    products.Eliminar(archived.Id);
+    using (ChronoPlayDbContext db = new(options))
+    {
+        Assert(!db.Productos.Any(item => item.Id == archived.Id) &&
+               db.Ventas.Any(item => item.ProductoId == null && item.Concepto == archived.Nombre) &&
+               db.Compras.Any(item => item.ProductoId == null && item.Producto == archived.Nombre) &&
+               db.MovimientosCaja.Any(item => item.Concepto.StartsWith(archived.Nombre)),
+            "deleting a product removed or changed historical sales, purchases, or cash movements");
+    }
+}
+
+static void AddActiveSession(DbContextOptions<ChronoPlayDbContext> options, DateTime start)
+{
+    using ChronoPlayDbContext db = new(options);
+    db.Consolas.Add(new Consola
+    {
+        Nombre = "Active console", Tipo = "PS5", PrecioHora = 10m, Activa = true,
+        Ocupada = true, HoraInicio = start
+    });
+    Sesion session = new()
+    {
+        Consola = "Active console", Inicio = start, Fin = start.AddMinutes(30),
+        TiempoJugado = TimeSpan.FromMinutes(30), Total = 5m
+    };
+    db.Sesiones.Add(session);
+    db.SaveChanges();
+    db.MovimientosCaja.Add(new MovimientoCaja
+    {
+        Fecha = session.Fin, Tipo = "CONSOLA", Concepto = session.Consola, Monto = session.Total,
+        Naturaleza = "INGRESO", SesionId = session.Id
+    });
+    db.SaveChanges();
+}
+
+static int FindPurchaseId(DbContextOptions<ChronoPlayDbContext> options, int productId)
+{
+    using ChronoPlayDbContext db = new(options);
+    return db.Compras.Single(item => item.ProductoId == productId).Id;
 }
 
 static void VerifyFutureVersionIsReadOnly(string root)

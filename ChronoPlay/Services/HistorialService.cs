@@ -6,97 +6,157 @@ namespace ChronoPlay.Services;
 
 public sealed class HistorialService
 {
-    public List<HistorialRegistro> ObtenerUltimos30Dias()
+    private readonly DbContextOptions<ChronoPlayDbContext>? _options;
+
+    public HistorialService()
     {
-        DateTime desde = DateTime.Now.AddDays(-30);
-        using ChronoPlayDbContext db = new();
+    }
 
-        List<Sesion> sesiones = db.Sesiones
-            .AsNoTracking()
-            .Where(sesion => sesion.Fin >= desde)
-            .ToList();
+    internal HistorialService(DbContextOptions<ChronoPlayDbContext> options)
+    {
+        _options = options;
+    }
 
-        List<MovimientoCaja> movimientosConsola = db.MovimientosCaja
-            .AsNoTracking()
-            .Where(movimiento => movimiento.Fecha >= desde && movimiento.Tipo == "CONSOLA")
-            .ToList();
-        List<MovimientoCaja> movimientos = db.MovimientosCaja
-            .AsNoTracking()
-            .Where(movimiento => movimiento.Fecha >= desde && movimiento.Tipo != "CONSOLA")
-            .ToList();
+    public List<HistorialRegistro> ObtenerPorDia(DateTime fecha, string filtro = "Todos")
+    {
+        using ChronoPlayDbContext db = _options is null ? new ChronoPlayDbContext() : new ChronoPlayDbContext(_options);
+        DateTime inicio = fecha.Date;
+        DateTime fin = inicio.AddDays(1);
+        List<Sesion> sesiones = db.Sesiones.AsNoTracking()
+            .Where(item => item.Fin >= inicio && item.Fin < fin).ToList();
+        List<Venta> ventas = db.Ventas.AsNoTracking()
+            .Where(item => item.Fecha >= inicio && item.Fecha < fin).ToList();
+        List<CompraProveedor> compras = db.Compras.AsNoTracking()
+            .Where(item => item.Fecha >= inicio && item.Fecha < fin).ToList();
+        List<MovimientoCaja> movimientos = db.MovimientosCaja.AsNoTracking()
+            .Where(item => item.Fecha >= inicio && item.Fecha < fin).ToList();
 
-        List<Venta> ventas = db.Ventas
-            .AsNoTracking()
-            .Where(venta => venta.Fecha >= desde)
-            .ToList();
+        HashSet<int> movimientosUsados = new();
+        List<HistorialRegistro> registros = new();
 
-        List<HistorialRegistro> registros = sesiones
-            .Select(sesion => new HistorialRegistro
-            {
-                Id = $"SES-{sesion.Id}",
-                Tipo = "SESIÓN DE CONSOLA",
-                Detalle = movimientosConsola.FirstOrDefault(movimiento =>
-                    movimiento.Fecha == sesion.Fin &&
-                    movimiento.Monto == sesion.Total &&
-                    (movimiento.Concepto == sesion.Consola || movimiento.Concepto.StartsWith($"{sesion.Consola} · ")))
-                    ?.Concepto ?? sesion.Consola,
-                Fecha = sesion.Fin.ToString("dd/MM/yyyy HH:mm"),
-                Inicio = sesion.Inicio.ToString("dd/MM/yyyy HH:mm"),
-                Fin = sesion.Fin.ToString("dd/MM/yyyy HH:mm"),
-                TiempoJugado = sesion.TiempoJugado.ToString(@"hh\:mm\:ss"),
-                Total = sesion.Total.ToString("C"),
-                FechaOrden = sesion.Fin,
-                SesionId = sesion.Id
-            })
-            .ToList();
-
-        foreach (MovimientoCaja movimiento in movimientos)
+        foreach (Sesion sesion in sesiones)
         {
-            bool esIngreso = movimiento.Naturaleza == "INGRESO";
-            string tipo = movimiento.Tipo switch
+            MovimientoCaja? movimiento = BuscarMovimiento(movimientos, movimientosUsados,
+                item => item.SesionId == sesion.Id,
+                item => item.Tipo == "CONSOLA" && item.Fecha == sesion.Fin && item.Monto == sesion.Total &&
+                    (item.Concepto == sesion.Consola || item.Concepto.StartsWith($"{sesion.Consola} · ", StringComparison.Ordinal)));
+            if (movimiento is not null)
             {
-                "PRODUCTO" => "VENTA",
-                "COMPRA" => "COMPRA DE INVENTARIO",
-                "GASTO_EXTRA" => "GASTO",
-                _ => esIngreso ? "INGRESO" : "GASTO"
-            };
+                movimientosUsados.Add(movimiento.Id);
+            }
 
             registros.Add(new HistorialRegistro
             {
-                Id = $"MOV-{movimiento.Id}",
-                Tipo = tipo,
-                Detalle = movimiento.Concepto,
-                Fecha = movimiento.Fecha.ToString("dd/MM/yyyy HH:mm"),
-                Total = (esIngreso ? movimiento.Monto : -movimiento.Monto).ToString("C"),
-                FechaOrden = movimiento.Fecha
+                Id = $"SES-{sesion.Id}", Origen = HistorialRegistro.OrigenSesion,
+                Categoria = HistorialRegistro.CategoriaSesion, Tipo = "SESIÓN DE CONSOLA",
+                Detalle = movimiento?.Concepto ?? sesion.Consola,
+                Fecha = sesion.Fin.ToString("dd/MM/yyyy HH:mm"),
+                Inicio = sesion.Inicio.ToString("dd/MM/yyyy HH:mm"), Fin = sesion.Fin.ToString("dd/MM/yyyy HH:mm"),
+                TiempoJugado = sesion.TiempoJugado.ToString(@"hh\:mm\:ss"),
+                Importe = sesion.Total, Total = sesion.Total.ToString("C"), FechaOrden = sesion.Fin,
+                SesionId = sesion.Id, MovimientoCajaId = movimiento?.Id
             });
         }
 
         foreach (Venta venta in ventas)
         {
-            bool yaRegistradaComoMovimiento = movimientos.Any(movimiento =>
-                movimiento.Naturaleza == "INGRESO" &&
-                movimiento.Tipo == venta.Tipo &&
-                movimiento.Concepto == venta.Concepto &&
-                movimiento.Monto == venta.Total &&
-                movimiento.Fecha == venta.Fecha);
-
-            if (!yaRegistradaComoMovimiento)
+            MovimientoCaja? movimiento = BuscarMovimiento(movimientos, movimientosUsados,
+                item => item.VentaId == venta.Id,
+                item => item.Naturaleza == "INGRESO" && item.Tipo == venta.Tipo &&
+                    item.Concepto == venta.Concepto && item.Monto == venta.Total && item.Fecha == venta.Fecha);
+            if (movimiento is not null)
             {
-                registros.Add(new HistorialRegistro
-                {
-                    Id = $"VEN-{venta.Id}",
-                    Tipo = "VENTA",
-                    Detalle = venta.Concepto,
-                    Fecha = venta.Fecha.ToString("dd/MM/yyyy HH:mm"),
-                    Total = venta.Total.ToString("C"),
-                    FechaOrden = venta.Fecha
-                });
+                movimientosUsados.Add(movimiento.Id);
             }
+
+            registros.Add(new HistorialRegistro
+            {
+                Id = $"VEN-{venta.Id}", Origen = HistorialRegistro.OrigenVenta,
+                Categoria = HistorialRegistro.CategoriaVenta, Tipo = "VENTA",
+                Detalle = venta.Cantidad is > 0 ? $"{venta.Concepto} · {venta.Cantidad} unidades" : venta.Concepto,
+                Fecha = venta.Fecha.ToString("dd/MM/yyyy HH:mm"), Importe = venta.Total,
+                Total = venta.Total.ToString("C"), FechaOrden = venta.Fecha, VentaId = venta.Id,
+                MovimientoCajaId = movimiento?.Id,
+                RequiereAjusteManualInventario = venta.ProductoId is null || venta.Cantidad is null or <= 0
+            });
+        }
+
+        foreach (CompraProveedor compra in compras)
+        {
+            string concepto = $"{compra.Producto} - {compra.Proveedor}";
+            MovimientoCaja? movimiento = BuscarMovimiento(movimientos, movimientosUsados,
+                item => item.CompraId == compra.Id,
+                item => item.Tipo == "COMPRA" && item.Naturaleza == "GASTO" &&
+                    item.Fecha == compra.Fecha && item.Monto == compra.Total && item.Concepto == concepto);
+            if (movimiento is not null)
+            {
+                movimientosUsados.Add(movimiento.Id);
+            }
+
+            registros.Add(new HistorialRegistro
+            {
+                Id = $"CMP-{compra.Id}", Origen = HistorialRegistro.OrigenCompra,
+                Categoria = HistorialRegistro.CategoriaCompra, Tipo = "COMPRA DE INVENTARIO",
+                Detalle = $"{concepto} · {compra.Cantidad} unidades",
+                Fecha = compra.Fecha.ToString("dd/MM/yyyy HH:mm"), Importe = -compra.Total,
+                Total = (-compra.Total).ToString("C"), FechaOrden = compra.Fecha, CompraId = compra.Id,
+                MovimientoCajaId = movimiento?.Id,
+                RequiereAjusteManualInventario = compra.ProductoId is null || compra.Cantidad <= 0
+            });
+        }
+
+        foreach (MovimientoCaja movimiento in movimientos.Where(item => !movimientosUsados.Contains(item.Id)))
+        {
+            bool ingreso = movimiento.Naturaleza == "INGRESO";
+            string categoria = movimiento.Tipo switch
+            {
+                "CONSOLA" => HistorialRegistro.CategoriaSesion,
+                "PRODUCTO" => HistorialRegistro.CategoriaVenta,
+                "COMPRA" => HistorialRegistro.CategoriaCompra,
+                _ when !ingreso => HistorialRegistro.CategoriaGasto,
+                _ => HistorialRegistro.CategoriaVenta
+            };
+            string tipo = movimiento.Tipo switch
+            {
+                "CONSOLA" => "SESIÓN DE CONSOLA (MOVIMIENTO SIN SESIÓN)",
+                "PRODUCTO" => "VENTA (MOVIMIENTO SIN VENTA)",
+                "COMPRA" => "COMPRA (MOVIMIENTO SIN COMPRA)",
+                "GASTO_EXTRA" => "GASTO EXTRA",
+                _ => ingreso ? "INGRESO" : "GASTO"
+            };
+
+            registros.Add(new HistorialRegistro
+            {
+                Id = $"MOV-{movimiento.Id}", Origen = HistorialRegistro.OrigenMovimiento,
+                Categoria = categoria, Tipo = tipo, Detalle = movimiento.Concepto,
+                Fecha = movimiento.Fecha.ToString("dd/MM/yyyy HH:mm"),
+                Importe = ingreso ? movimiento.Monto : -movimiento.Monto,
+                Total = (ingreso ? movimiento.Monto : -movimiento.Monto).ToString("C"),
+                FechaOrden = movimiento.Fecha, MovimientoCajaId = movimiento.Id,
+                RequiereAjusteManualInventario = movimiento.Tipo is "PRODUCTO" or "COMPRA"
+            });
         }
 
         return registros
-            .OrderByDescending(registro => registro.FechaOrden)
+            .Where(item => filtro == "Todos" || item.Categoria == filtro)
+            .OrderByDescending(item => item.FechaOrden)
             .ToList();
+    }
+
+    private static MovimientoCaja? BuscarMovimiento(
+        IReadOnlyCollection<MovimientoCaja> movimientos,
+        ISet<int> movimientosUsados,
+        Func<MovimientoCaja, bool> vinculo,
+        Func<MovimientoCaja, bool> coincidencia)
+    {
+        MovimientoCaja? linked = movimientos.FirstOrDefault(vinculo);
+        if (linked is not null)
+        {
+            return linked;
+        }
+
+        return movimientos.FirstOrDefault(item =>
+            !movimientosUsados.Contains(item.Id) && item.SesionId is null &&
+            item.VentaId is null && item.CompraId is null && coincidencia(item));
     }
 }

@@ -13,4 +13,10 @@ public class MovimientoCaja
     public decimal Monto { get; set; }
 
     public string Naturaleza { get; set; } = "";
+
+    public int? SesionId { get; set; }
+
+    public int? VentaId { get; set; }
+
+    public int? CompraId { get; set; }
 }

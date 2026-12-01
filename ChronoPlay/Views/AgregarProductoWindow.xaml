@@ -28,9 +28,9 @@
                    Margin="0,10,0,0"/>
         <TextBox x:Name="txtCategoria"/>
 
-        <TextBlock Text="Costo"
+        <TextBlock Text="Costo unitario inicial"
                    Margin="0,10,0,0"/>
-        <TextBox x:Name="txtCosto"/>
+        <TextBox x:Name="txtCosto" ToolTip="Ingrese el costo por unidad al dar de alta el producto."/>
 
         <TextBlock Text="Precio Venta"
                    Margin="0,10,0,0"/>

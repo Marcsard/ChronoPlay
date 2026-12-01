@@ -17,7 +17,7 @@ namespace ChronoPlay.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.0")
+                .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -43,6 +43,9 @@ namespace ChronoPlay.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("ProductoId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Proveedor")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -63,6 +66,9 @@ namespace ChronoPlay.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("CompraId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Concepto")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -77,9 +83,15 @@ namespace ChronoPlay.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("SesionId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Tipo")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("VentaId")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 
@@ -297,12 +309,18 @@ namespace ChronoPlay.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("Cantidad")
+                        .HasColumnType("int");
+
                     b.Property<string>("Concepto")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime>("Fecha")
                         .HasColumnType("datetime2");
+
+                    b.Property<int?>("ProductoId")
+                        .HasColumnType("int");
 
                     b.Property<string>("Tipo")
                         .IsRequired()

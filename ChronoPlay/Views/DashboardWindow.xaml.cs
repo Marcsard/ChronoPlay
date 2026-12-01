@@ -38,6 +38,8 @@ public partial class DashboardWindow : Window
     public DashboardWindow(Usuario usuario)
     {
         InitializeComponent();
+        HistorialChangeNotifier.Changed += HistorialChangeNotifier_Changed;
+        Closed += (_, _) => HistorialChangeNotifier.Changed -= HistorialChangeNotifier_Changed;
         UpdateResponsiveLayout(Width);
 
         CargarNombreNegocio();
@@ -61,6 +63,23 @@ public partial class DashboardWindow : Window
         AplicarPermisos();
     }
 
+
+    private void HistorialChangeNotifier_Changed(DateTime fecha)
+    {
+        if (Dispatcher.CheckAccess())
+        {
+            CargarHistorialSesiones();
+            if (fecha.Date == DateTime.Today) ActualizarDashboard();
+        }
+        else
+        {
+            Dispatcher.Invoke(() =>
+            {
+                CargarHistorialSesiones();
+                if (fecha.Date == DateTime.Today) ActualizarDashboard();
+            });
+        }
+    }
 
     private void DashboardWindow_SizeChanged(
         object sender,
