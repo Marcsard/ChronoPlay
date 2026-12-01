@@ -39,7 +39,7 @@ Al iniciar, la versión publicada comprueba `PRAGMA user_version` en modo de sol
 
 El límite de 30 días se aplica únicamente a lo que muestra la ventana Historial. Las sesiones y movimientos financieros no se eliminan automáticamente y permanecen disponibles para reportes diarios/mensuales y cortes de caja.
 
-En el primer inicio de una instalación sin base de datos se crea la base local y se solicita crear la cuenta administradora inicial. No se configura una contraseña predeterminada.
+En el primer inicio de una instalación sin base de datos se crea la base local y se solicita crear la cuenta administradora inicial. No se configura una contraseña predeterminada. Las contraseñas se almacenan con PBKDF2-HMAC-SHA256, 600 000 iteraciones y una sal aleatoria única por usuario. Al iniciar, las contraseñas antiguas en texto claro se convierten en hashes sin eliminar usuarios ni otros datos; dejar vacío el campo de contraseña al editar un usuario conserva la contraseña actual.
 
 > La configuración de desarrollo (`Debug`) usa SQL Server LocalDB. La publicación (`Release`) usa SQLite. No se asume que los datos de LocalDB se migran automáticamente a SQLite.
 

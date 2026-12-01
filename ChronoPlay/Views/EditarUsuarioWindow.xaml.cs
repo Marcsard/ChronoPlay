@@ -22,9 +22,6 @@ public partial class EditarUsuarioWindow : Window
         txtUsuario.Text =
             usuario.UsuarioLogin;
 
-        txtPassword.Password =
-            usuario.Password;
-
         foreach (ComboBoxItem item in cmbRol.Items)
         {
             if (item.Content.ToString()

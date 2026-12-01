@@ -16,6 +16,11 @@ public partial class App : Application
         try
         {
             DatabaseBootstrapper.Initialize();
+            using (ChronoPlayDbContext db = new())
+            {
+                PasswordService.MigrateLegacyPasswords(db);
+            }
+
             if (!new UsuarioService().ObtenerTodos().Any())
             {
                 InitialAdminWindow initialAdminWindow = new();
@@ -68,6 +73,11 @@ public partial class App : Application
 
             Shutdown(-1);
             return;
+        }
+#else
+        using (ChronoPlayDbContext db = new())
+        {
+            PasswordService.MigrateLegacyPasswords(db);
         }
 #endif
 

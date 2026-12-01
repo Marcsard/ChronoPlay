@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Security.Cryptography;
 using ChronoPlay.Data;
 using ChronoPlay.Models;
 using ChronoPlay.Services;
@@ -10,16 +11,105 @@ string root = Path.Combine(Path.GetTempPath(), $"ChronoPlay-Verification-{Guid.N
 Directory.CreateDirectory(root);
 try
 {
+    VerifyPasswordHandling();
     VerifyReportsAndRetention();
     VerifyBackupWithWal(root);
     VerifyMigrationIdempotency(root);
     VerifyFutureVersionIsReadOnly(root);
     VerifySessionClock();
-    Console.WriteLine("PASS: report totals, empty and >30-day reports, monthly totals, WAL backup integrity/counts, migration idempotency, future-version guard, and session clock/dialog behavior.");
+    Console.WriteLine("PASS: PBKDF2 password hashing and legacy migration, report totals, WAL backup integrity/counts, migration idempotency, future-version guard, and session clock/dialog behavior.");
 }
 finally
 {
     Directory.Delete(root, recursive: true);
+}
+
+void VerifyPasswordHandling()
+{
+    using SqliteConnection connection = new("Data Source=:memory:");
+    connection.Open();
+    DbContextOptions<ChronoPlayDbContext> options = new DbContextOptionsBuilder<ChronoPlayDbContext>()
+        .UseSqlite(connection)
+        .Options;
+    using ChronoPlayDbContext db = new(options);
+    db.Database.EnsureCreated();
+
+    UsuarioService users = new(options);
+    string initialPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    string loginName = Guid.NewGuid().ToString("N");
+    Usuario account = new()
+    {
+        Nombre = "Verification user",
+        UsuarioLogin = loginName,
+        Password = initialPassword,
+        Rol = "Administrador",
+        Activo = true,
+        FechaCreacion = DateTime.Now
+    };
+    users.Agregar(account);
+
+    string storedHash = db.Usuarios.Single(user => user.Id == account.Id).Password;
+    Assert(storedHash != initialPassword && PasswordService.Verify(initialPassword, storedHash),
+        "new users are not stored with a verifiable PBKDF2 hash");
+    LoginService login = new(options);
+    Assert(login.Login(loginName, initialPassword) is not null,
+        "a correct PBKDF2 password was rejected");
+    Assert(login.Login(loginName, initialPassword + Convert.ToHexString(RandomNumberGenerator.GetBytes(8))) is null,
+        "an incorrect PBKDF2 password was accepted");
+
+    Usuario duplicatePasswordAccount = new()
+    {
+        Nombre = "Second verification user",
+        UsuarioLogin = Guid.NewGuid().ToString("N"),
+        Password = initialPassword,
+        Rol = "Empleado",
+        Activo = true,
+        FechaCreacion = DateTime.Now
+    };
+    users.Agregar(duplicatePasswordAccount);
+    string secondHash = db.Usuarios.Single(user => user.Id == duplicatePasswordAccount.Id).Password;
+    Assert(storedHash != secondHash,
+        "identical passwords did not receive unique salts");
+
+    Usuario editedAccount = users.ObtenerTodos().Single(user => user.Id == account.Id);
+    editedAccount.Nombre = "Updated verification user";
+    editedAccount.Password = string.Empty;
+    users.Actualizar(editedAccount);
+    Assert(db.Usuarios.Single(user => user.Id == account.Id).Password == storedHash &&
+           login.Login(loginName, initialPassword) is not null,
+        "saving an account without a new password changed its existing password");
+
+    string replacementPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    editedAccount.Password = replacementPassword;
+    users.Actualizar(editedAccount);
+    string replacementHash = db.Usuarios.Single(user => user.Id == account.Id).Password;
+    Assert(replacementHash != replacementPassword &&
+           login.Login(loginName, initialPassword) is null &&
+           login.Login(loginName, replacementPassword) is not null,
+        "editing a password did not replace it with a PBKDF2 hash");
+
+    string legacyPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    Usuario legacyAccount = new()
+    {
+        Nombre = "Legacy verification user",
+        UsuarioLogin = Guid.NewGuid().ToString("N"),
+        Password = legacyPassword,
+        Rol = "Empleado",
+        Activo = true,
+        FechaCreacion = DateTime.Now
+    };
+    db.Usuarios.Add(legacyAccount);
+    db.SaveChanges();
+
+    Assert(PasswordService.MigrateLegacyPasswords(db) == 1,
+        "legacy plaintext password was not migrated");
+    string migratedHash = db.Usuarios.Single(user => user.Id == legacyAccount.Id).Password;
+    Assert(migratedHash != legacyPassword && PasswordService.Verify(legacyPassword, migratedHash) &&
+           login.Login(legacyAccount.UsuarioLogin, legacyPassword) is not null &&
+           db.Usuarios.Count() == 3,
+        "legacy password migration did not preserve the account or credentials");
+    Assert(PasswordService.MigrateLegacyPasswords(db) == 0 && db.Usuarios.Count() == 3,
+        "repeating password migration changed users or credentials");
 }
 
 void VerifyReportsAndRetention()
