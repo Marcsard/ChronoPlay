@@ -117,6 +117,7 @@
 
                 <Button Height="44"
                         Style="{StaticResource PrimaryButtonStyle}"
+                        IsDefault="True"
                         Click="Ingresar_Click">
                     <DockPanel LastChildFill="True">
                         <Path DockPanel.Dock="Right"
