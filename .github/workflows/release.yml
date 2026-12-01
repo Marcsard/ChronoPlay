@@ -36,13 +36,22 @@ jobs:
             throw 'The project Version property is missing.'
           }
 
-          $tag = "v$version"
-          if ($env:GITHUB_REF.StartsWith('refs/tags/') -and $env:GITHUB_REF_NAME -ne $tag) {
-            throw "Git tag '$env:GITHUB_REF_NAME' does not match project version '$version'. Expected '$tag'."
+          $stableTag = "v$version"
+          $tag = $stableTag
+          $prerelease = 'false'
+          if ($env:GITHUB_REF.StartsWith('refs/tags/')) {
+            $tag = $env:GITHUB_REF_NAME
+            if ($tag -eq "$stableTag-rc.1") {
+              $prerelease = 'true'
+            }
+            elseif ($tag -ne $stableTag) {
+              throw "Git tag '$tag' does not match project version '$version'. Expected '$stableTag' or '$stableTag-rc.1'."
+            }
           }
 
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT
+          "prerelease=$prerelease" >> $env:GITHUB_OUTPUT
 
       - name: Restore dependencies
         run: dotnet restore .\ChronoPlay\ChronoPlay.csproj --runtime win-x64 -p:PublishReadyToRun=true
@@ -83,6 +92,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_PRERELEASE: ${{ steps.version.outputs.prerelease }}
         run: |
           gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY *> $null
           $releaseExists = $LASTEXITCODE -eq 0
@@ -109,7 +119,14 @@ jobs:
             $arguments = @('release', 'upload', $env:RELEASE_TAG) + $assets + @('--repo', $env:GITHUB_REPOSITORY, '--clobber')
           }
           else {
-            $arguments = @('release', 'create', $env:RELEASE_TAG) + $assets + @('--repo', $env:GITHUB_REPOSITORY, '--title', "ChronoPlay $env:RELEASE_VERSION", '--notes-file', '.\CHANGELOG.md', '--verify-tag')
+            $releaseTitle = "ChronoPlay $env:RELEASE_VERSION"
+            if ($env:RELEASE_PRERELEASE -eq 'true') {
+              $releaseTitle += ' RC.1'
+            }
+            $arguments = @('release', 'create', $env:RELEASE_TAG) + $assets + @('--repo', $env:GITHUB_REPOSITORY, '--title', $releaseTitle, '--notes-file', '.\CHANGELOG.md', '--verify-tag')
+            if ($env:RELEASE_PRERELEASE -eq 'true') {
+              $arguments += '--prerelease'
+            }
           }
 
           & gh @arguments

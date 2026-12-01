@@ -1,6 +1,6 @@
 # ChronoPlay
 
-**ChronoPlay 1.1.0** es una aplicación de escritorio para administrar la operación diaria de un centro de entretenimiento con consolas.
+**ChronoPlay 1.1.1** es una aplicación de escritorio para administrar la operación diaria de un centro de entretenimiento con consolas.
 
 ## Funciones
 
@@ -51,7 +51,7 @@ Desde la raíz del repositorio, ejecuta las verificaciones aisladas con:
 dotnet run --project .\tests\ChronoPlay.Verification\ChronoPlay.Verification.csproj
 ```
 
-Usa bases temporales que se eliminan al terminar; no abre la base del usuario. Comprueba totales diarios contra ventas y corte de caja, día vacío, datos de más de 30 días, resultado mensual, respaldo WAL e integridad/conteos, idempotencia de migraciones, rechazo de una versión futura y comportamiento de reloj/diálogos de finalización ante ticks retrasados y expiraciones simultáneas.
+Usa bases temporales que se eliminan al terminar; no abre la base del usuario. Comprueba totales diarios, respaldo WAL, migración de una copia de esquema 1.1 y segunda apertura, conversión PBKDF2, compras/reposiciones y ventas con inventario, eliminaciones y reversas de caja/stock, bloqueo de stock negativo y sesiones activas, movimientos huérfanos y conservación del historial al borrar productos.
 
 ## Compilar
 
@@ -77,25 +77,18 @@ ChronoPlay\bin\Release\net10.0-windows\win-x64\publish\ChronoPlay.exe
 Para crear localmente el instalador (requiere [Inno Setup 6](https://jrsoftware.org/isinfo.php)):
 
 ```powershell
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.1.0 .\installer\ChronoPlay.iss
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.1.1 .\installer\ChronoPlay.iss
 ```
 
-El instalador se genera en `artifacts\ChronoPlay-Setup-1.1.0-win-x64.exe`. El paquete se crea con [Inno Setup](https://jrsoftware.org/isinfo.php).
+El instalador se genera en `artifacts\ChronoPlay-Setup-1.1.1-win-x64.exe`. El paquete se crea con [Inno Setup](https://jrsoftware.org/isinfo.php).
 
 ## Publicar una actualización
 
-La rama `main` es la rama estable. Para cada versión:
+`main` es la rama estable. El proyecto, el instalador y esta documentación deben compartir la misma versión. Para probar una versión antes de hacerla estable, el flujo acepta la etiqueta exacta `v<versión>-rc.1` (por ejemplo, `v1.1.1-rc.1`) y la publica como prerelease. Las prereleases no reemplazan la versión indicada por `Releases/latest`.
 
-1. Actualiza `Version`, `AssemblyVersion`, `FileVersion` e `InformationalVersion` en `ChronoPlay/ChronoPlay.csproj`.
-2. Integra los cambios y envíalos a `main`.
-3. Crea y sube una etiqueta que coincida exactamente con la versión, por ejemplo `v1.1.1`:
+Después de las pruebas manuales, integra los cambios aprobados en `main` y publica una etiqueta anotada estable que coincida exactamente con el valor `Version` del proyecto (por ejemplo, `v1.1.1`). No reutilices ni muevas etiquetas existentes.
 
-   ```powershell
-   git tag -a v1.1.1 -m "ChronoPlay 1.1.1"
-   git push origin v1.1.1
-   ```
-
-GitHub Actions compila con el perfil `Release-win-x64`, crea el instalador y el paquete `ChronoPlay-v<versión>-win-x64.zip`, y publica ambos, el ejecutable portátil y el manifiesto SHA-256 en GitHub Releases. El instalador solo actualiza el ejecutable en la carpeta de programas del usuario; la base permanece en `%LOCALAPPDATA%`. El flujo valida que la etiqueta y la versión del proyecto coincidan.
+GitHub Actions compila con `Release-win-x64`, crea el instalador, el ejecutable portátil, el ZIP y sus sumas SHA-256. El flujo valida que el tag estable o el único sufijo de prueba `-rc.1` corresponda a la versión del proyecto. ChronoPlay no incluye un actualizador automático: el usuario instala manualmente las versiones publicadas. El instalador reemplaza la aplicación, mientras la base de datos permanece en `%LOCALAPPDATA%\ChronoPlay`.
 
 ## Estructura
 
